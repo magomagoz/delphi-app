@@ -1548,7 +1548,7 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         "raw_mug": mpg_mug_res["mug_raw"]
     }
 
-def estrai_top_10_europa(giorni_anticipo=5, top_n=10):
+def estrai_top_10_europa(giorni_anticipo=5, top_n=15):
     """Restituisce i pronostici più probabili per le prime N squadre d'Europa."""
     if not os.path.exists(FILE_DB_CALCIO):
         return []
@@ -1906,29 +1906,29 @@ with tab1:
             st.info(f"🧊 Il palinsesto dei prossimi {giorni_radar} giorni non presenta match >60% nei campionati Gold.")
 
     st.divider()
-    st.subheader("🌍 Top 10 Europa (Pronostici Più Probabili)")
-    st.caption("Seleziona i 10 pronostici più probabili tra le squadre europee in programma nei prossimi giorni.")
+    st.subheader("🌍 Top 15 Europa (Pronostici Più Probabili)")
+    st.caption("Seleziona i 15 pronostici più probabili tra le squadre europee in programma nei prossimi giorni.")
 
     col_eu1, col_eu2 = st.columns([1, 2])
     with col_eu1:
-        giorni_top10_eu = st.slider("Finestra temporale Top 10 Europa (giorni)", min_value=1, max_value=10, value=5, key="top10_eu_giorni")
+        giorni_top15_eu = st.slider("Finestra temporale Top 15 Europa (giorni)", min_value=1, max_value=10, value=5, key="top15_eu_giorni")
     with col_eu2:
         st.write("")
         st.write("")
-        if st.button("🏆 Top 10 Europa (Pronostici Più Probabili)", type="primary", use_container_width=True):
+        if st.button("🏆 Top 15 Europa (Pronostici Più Probabili)", type="primary", use_container_width=True):
             with st.spinner("Calcolo pronostici più probabili per le squadre d'Europa..."):
-                st.session_state["top_10_europa_risultati"] = estrai_top_10_europa(giorni_anticipo=giorni_top10_eu, top_n=10)
+                st.session_state["top_15_europa_risultati"] = estrai_top_10_europa(giorni_anticipo=giorni_top15_eu, top_n=15)
 
-    if "top_10_europa_risultati" in st.session_state:
-        top10_eu = st.session_state["top_10_europa_risultati"]
-        if top10_eu:
-            df_top10_eu = pd.DataFrame(top10_eu)
-            st.dataframe(df_top10_eu, use_container_width=True, hide_index=True)
-            csv_top10_eu = df_top10_eu.to_csv(index=False).encode('utf-8')
+    if "top_15_europa_risultati" in st.session_state:
+        top15_eu = st.session_state["top_15_europa_risultati"]
+        if top15_eu:
+            df_top15_eu = pd.DataFrame(top15_eu)
+            st.dataframe(df_top15_eu, use_container_width=True, hide_index=True)
+            csv_top15_eu = df_top15_eu.to_csv(index=False).encode('utf-8')
             st.download_button(
-                label="📥 Esporta Top 10 Europa (CSV)",
-                data=csv_top10_eu,
-                file_name=f"Delphi_Top10_Europa_{date.today()}.csv",
+                label="📥 Esporta Top 15 Europa (CSV)",
+                data=csv_top15_eu,
+                file_name=f"Delphi_Top15_Europa_{date.today()}.csv",
                 mime="text/csv",
                 use_container_width=True
             )
