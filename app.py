@@ -181,6 +181,13 @@ def _costruisci_statistiche_minuti_memoria(df_giocate_json_tuple, squadre_tuple,
 
     return pd.DataFrame(righe, columns=COLONNE_MINUTI_GOL)
 
+# 2) Helper per avg_g per lega (da usare in estrai_top_10_europa e scansiona_segnali_gold)
+def get_avg_goals_lega(giocate_df, codice_lega, fallback_df=None):
+    base_df = fallback_df if fallback_df is not None else giocate_df
+    sub = giocate_df[giocate_df['League'] == codice_lega]
+    src = sub if len(sub) >= 20 else base_df
+    val = pd.to_numeric(src['FTHG'], errors='coerce').mean()
+    return max(1.1, float(val)) if pd.notnull(val) else 1.5
 
 def aggiorna_database_minuti_gol(stagione="2026", forza_aggiornamento=True, mostra_anteprima=True):
     """Popola o aggiorna in memoria lo storico minuti gol derivato dal DB calcio."""
@@ -296,12 +303,12 @@ def calcola_mpg_mug_da_db(casa, fuori, exp_h, exp_a, dist_1t_h=50.0, dist_2t_h=5
     quota_2t = max(0.35, min(0.80, quota_2t))
 
     fatica_boost = 1.15 if fatica else 1.0
-    pesi_mug_1t = [0.15, 0.30, 0.55]
-    pesi_mug_2t = [0.18, 0.32, 0.50 * fatica_boost]
+    pesi_mug_1t = [0.12, 0.28, 0.60]
+    pesi_mug_2t = [0.12, 0.23, 0.65 * fatica_boost]  # Include il peso reale del recupero (76-90'+)
     pesi_mug = [p * (1.0 - quota_2t) for p in pesi_mug_1t] + [p * quota_2t for p in pesi_mug_2t]
     som_mug = sum(pesi_mug)
     mug_probs = {lbl: (pesi_mug[i] / som_mug) * (1.0 - p_no_gol) for i, lbl in enumerate(labels)}
-
+    
     top_mpg = sorted(mpg_probs.items(), key=lambda x: x[1], reverse=True)[:2]
     top_mug = sorted(mug_probs.items(), key=lambda x: x[1], reverse=True)[:2]
 
@@ -860,10 +867,11 @@ def applica_filtro_gaussiano(valori, sigma):
     media_pesata = sum(v * p for v, p in zip(valori, pesi)) / sum(pesi)
     return media_pesata
 
-def stima_quota(prob):
-    if prob <= 0.001: return 99.00
-    return round(1 / prob, 2)
-
+def stima_quota(prob, aggio=0.0):
+    if prob <= 0.001:
+        return 99.00
+    return round(1 / (prob * (1.0 + aggio)), 2)
+    
 def poisson_probability(actual, average):
     if average <= 0: average = 0.01
     return (math.pow(average, actual) * math.exp(-average)) / math.factorial(actual)
@@ -1308,8 +1316,13 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     giocate = df[df['Status'] == 'FINISHED'].copy()
     arbitro = str(m.get('Referee', 'N.D.'))
     molt_arbitro = analizza_severita_arbitro(giocate, arbitro)
-    avg_g = max(1.1, pd.to_numeric(giocate['FTHG'], errors='coerce').mean())
+    giocate_lega = giocate[giocate['League'] == codice_lega]
+    if len(giocate_lega) >= 20:
+        avg_g = max(1.1, pd.to_numeric(giocate_lega['FTHG'], errors='coerce').mean())
+    else:
+        avg_g = max(1.1, pd.to_numeric(giocate['FTHG'], errors='coerce').mean())
 
+    
     att_h, dif_h = get_stats(casa, True, giocate)
     att_a, dif_a = get_stats(fuori, False, giocate)
 
@@ -1344,13 +1357,15 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
 
     tasso_00_h = calcola_tasso_zero_zero(giocate, casa)
     tasso_00_a = calcola_tasso_zero_zero(giocate, fuori)
+    zip_mult = 1.15 if (tasso_00_h >= 0.25 and tasso_00_a >= 0.25) else 1.0    
 
-    soglia_zip = 0.20
+    soglia_zip = 0.25
     zip_multiplier = 1.0
 
-    if tasso_00_h >= soglia_zip or tasso_00_a >= soglia_zip:
-        zip_multiplier = 1.30
-
+    # Applica la spinta sullo 0-0 solo se ENTRAMBE le squadre hanno un alto tasso di 0-0
+    if tasso_00_h >= soglia_zip and tasso_00_a >= soglia_zip:
+        zip_multiplier = 1.15
+    
     mese_match = dt_event_ita.month
 
     is_fine_stagione = False
@@ -1605,7 +1620,7 @@ def estrai_top_10_europa(giorni_anticipo=5, top_n=15):
         rho = calcola_rho_dinamico(casa, fuori, giocate)
         tasso_00_h = calcola_tasso_zero_zero(giocate, casa)
         tasso_00_a = calcola_tasso_zero_zero(giocate, fuori)
-        zip_mult = 1.30 if (tasso_00_h >= 0.20 or tasso_00_a >= 0.20) else 1.0
+        zip_mult = 1.15 if (tasso_00_h >= 0.25 and tasso_00_a >= 0.25) else 1.0
 
         p1 = px = p2 = pu = pg = tot = 0.0
         sgc = {i: 0.0 for i in range(6)}
