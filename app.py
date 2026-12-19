@@ -1338,17 +1338,11 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     match_id = m.get('ID', 'N/A')
     codice_lega = m['League']
     nome_lega = LEAGUE_MAP.get(codice_lega, codice_lega)
-    avg_g = get_avg_goals_lega(giocate, m['League'], fallback_df=giocate)
 
     giocate = df[df['Status'] == 'FINISHED'].copy()
     arbitro = str(m.get('Referee', 'N.D.'))
     molt_arbitro = analizza_severita_arbitro(giocate, arbitro)
-    giocate_lega = giocate[giocate['League'] == codice_lega]
-    if len(giocate_lega) >= 20:
-        avg_g = max(1.1, pd.to_numeric(giocate_lega['FTHG'], errors='coerce').mean())
-    else:
-        avg_g = max(1.1, pd.to_numeric(giocate['FTHG'], errors='coerce').mean())
-
+    avg_g = get_avg_goals_lega(giocate, codice_lega, fallback_df=giocate)
     
     att_h, dif_h = get_stats(casa, True, giocate)
     att_a, dif_a = get_stats(fuori, False, giocate)
@@ -1373,8 +1367,8 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     exp_a = (att_a * dif_h / avg_g) * molt_forma_a * (2 - molt_arbitro) * pen_a * m_h2h_a
 
     if is_big_match:
-    exp_h = max(0.85, min(3.2, exp_h))
-    exp_a = max(0.65, min(2.8, exp_a))
+        exp_h = max(0.85, min(3.2, exp_h))
+        exp_a = max(0.65, min(2.8, exp_a))
 
     p1, px, p2, pu, pg, tot = 0,0,0,0,0,0
     sgf, sgc, sgo = {i:0 for i in range(12)}, {i:0 for i in range(6)}, {i:0 for i in range(6)}
