@@ -630,6 +630,15 @@ def ripristina_ultimo_backup():
     except Exception as e:
         return False, f"Errore durante il ripristino: {e}"
 
+def normalizza_match_id(val):
+    s = str(val).strip()
+    if s in ("", "N/A", "N/D", "nan", "None"):
+        return ""
+    try:
+        return str(int(float(s)))
+    except ValueError:
+        return s
+
 def salva_completo_in_locale(d_dict):
     try:
         columns = get_db_columns()
@@ -641,6 +650,12 @@ def salva_completo_in_locale(d_dict):
                 dati_puliti[campo] = re.sub(r'\s\(Q:\s\d+\.\d+\)', '', str(dati_puliti[campo]))
 
         nuova_riga = {col: dati_puliti.get(col, "N/D") for col in columns}
+        nuovo_id = normalizza_match_id(nuova_riga.get("Match_ID"))
+
+        if not df_old.empty and nuovo_id:
+            ids_esistenti = df_old["Match_ID"].apply(normalizza_match_id)
+            df_old = df_old[ids_esistenti != nuovo_id]
+
         df_updated = pd.concat([df_old, pd.DataFrame([nuova_riga])], ignore_index=True)
         df_updated.to_csv(FILE_DB_PRONOSTICI, index=False)
         return True
