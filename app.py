@@ -116,10 +116,113 @@ FASCE_1T = {"1-15'", "16-30'", "31-45'"}
 FASCE_2T = {"46-60'", "61-75'", "76-90'"}
 
 
-def ottieni_xg_understat(nome_squadra):
-    """Disattivato per evitare chiamate HTML senza datesData su Understat; usa le statistiche del DB."""
-    return None, None
+FILE_DB_XG = "xg_cache_stagione.csv"
+XG_REQUEST_TIMEOUT = 4.0
 
+def _normalizza_chiave_squadra(nome_squadra):
+    if not nome_squadra:
+        return ""
+    s = str(nome_squadra).strip()
+    return MAPPA_UNDERSTAT.get(s, s).replace("_", " ").lower()
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _carica_mappa_xg_da_csv(file_path, mtime):
+    """Carica una tabella xG locale (colonne attese: Squadra, xG_Fatti, xG_Subiti)."""
+    if not file_path or not os.path.exists(file_path):
+        return {}
+    try:
+        df_xg = pd.read_csv(file_path)
+    except Exception:
+        return {}
+
+    col_team = next((c for c in ["Squadra", "Team", "squadra", "team"] if c in df_xg.columns), None)
+    col_gf = next((c for c in ["xG_Fatti", "xGF", "xg_fatti", "xgf"] if c in df_xg.columns), None)
+    col_ga = next((c for c in ["xG_Subiti", "xGA", "xg_subiti", "xga"] if c in df_xg.columns), None)
+    if not (col_team and col_gf and col_ga):
+        return {}
+
+    mappa = {}
+    for _, r in df_xg.iterrows():
+        key = _normalizza_chiave_squadra(r[col_team])
+        gf = pd.to_numeric(r[col_gf], errors="coerce")
+        ga = pd.to_numeric(r[col_ga], errors="coerce")
+        if key and pd.notnull(gf) and pd.notnull(ga):
+            mappa[key] = (float(gf), float(ga))
+    return mappa
+
+def _salva_xg_in_cache_csv(nome_squadra, xg_fatti, xg_subiti):
+    """Aggiorna in modo sicuro il CSV locale di cache xG (best-effort)."""
+    try:
+        cols = ["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"]
+        if os.path.exists(FILE_DB_XG):
+            df_old = pd.read_csv(FILE_DB_XG)
+        else:
+            df_old = pd.DataFrame(columns=cols)
+
+        key_new = _normalizza_chiave_squadra(nome_squadra)
+        if not df_old.empty and "Squadra" in df_old.columns:
+            mask = df_old["Squadra"].apply(_normalizza_chiave_squadra) != key_new
+            df_old = df_old[mask]
+
+        nuova = pd.DataFrame([{
+            "Squadra": nome_squadra,
+            "xG_Fatti": round(float(xg_fatti), 3),
+            "xG_Subiti": round(float(xg_subiti), 3),
+            "Aggiornato_Il": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        }])
+        df_new = pd.concat([df_old, nuova], ignore_index=True)
+        df_new.to_csv(FILE_DB_XG, index=False)
+    except Exception:
+        pass
+
+@st.cache_data(ttl=21600, show_spinner=False)
+def _fetch_xg_remoto_cached(slug_understat, stagione="2026"):
+    """Hook opzionale per fetch remoto con timeout breve; disattivabile da session_state."""
+    if not slug_understat:
+        return None, None
+    # Nota: Understat spesso richiede parsing JS/datesData lato client.
+    # Se non hai un endpoint JSON/API dedicato, lascia questo hook a None, None
+    # e alimenta xg_cache_stagione.csv da import/aggiornamento controllato.
+    url = f"https://understat.com/team/{slug_understat}/{stagione}"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    try:
+        resp = requests.get(url, headers=headers, timeout=XG_REQUEST_TIMEOUT)
+        if resp.status_code != 200:
+            return None, None
+        # Nessun parser fragile qui: evita falsi positivi o blocchi.
+        return None, None
+    except Exception:
+        return None, None
+
+def ottieni_xg_understat(nome_squadra, usa_remoto=False, stagione="2026"):
+    """Restituisce (xg_fatti, xg_subiti) da cache CSV/sessione; fallback (None, None)."""
+    if not nome_squadra:
+        return None, None
+
+    key = _normalizza_chiave_squadra(nome_squadra)
+    mem_cache = st.session_state.setdefault("xg_mem_cache", {})
+    if key in mem_cache:
+        return mem_cache[key]
+
+    mtime = os.path.getmtime(FILE_DB_XG) if os.path.exists(FILE_DB_XG) else 0
+    mappa_csv = _carica_mappa_xg_da_csv(FILE_DB_XG, mtime)
+    if key in mappa_csv:
+        mem_cache[key] = mappa_csv[key]
+        return mappa_csv[key]
+
+    # Circuit breaker per evitare attese ripetute in loop massivi
+    if usa_remoto and not st.session_state.get("xg_remote_disabled", False):
+        slug = MAPPA_UNDERSTAT.get(str(nome_squadra).strip())
+        xg_f, xg_s = _fetch_xg_remoto_cached(slug, stagione=stagione)
+        if xg_f is not None and xg_s is not None:
+            val = (float(xg_f), float(xg_s))
+            mem_cache[key] = val
+            _salva_xg_in_cache_csv(nome_squadra, xg_f, xg_s)
+            return val
+        st.session_state["xg_remote_disabled"] = True
+
+    mem_cache[key] = (None, None)
+    return None, None
 
 @st.cache_data(ttl=900, show_spinner=False)
 def _costruisci_statistiche_minuti_memoria(df_giocate_json_tuple, squadre_tuple, refresh_token=0):
@@ -1347,8 +1450,8 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     att_h, dif_h = get_stats(casa, True, giocate)
     att_a, dif_a = get_stats(fuori, False, giocate)
 
-    xg_fatti_h, xg_subiti_h = ottieni_xg_understat(casa)
-    xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori)
+    xg_fatti_h, xg_subiti_h = ottieni_xg_understat(casa, usa_remoto=False)
+    xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori, usa_remoto=False)
 
     if xg_fatti_h is not None and xg_fatti_a is not None:
         att_h = (att_h * 0.4) + (xg_fatti_h * 0.6)
@@ -1356,8 +1459,8 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         att_a = (att_a * 0.4) + (xg_fatti_a * 0.6)
         dif_a = (dif_a * 0.4) + (xg_subiti_a * 0.6)
 
-    xg_str_h = f"{xg_fatti_h:.2f} fatti / {xg_subiti_h:.2f} subiti" if xg_fatti_h else "N/D (Usa gol reali)"
-    xg_str_a = f"{xg_fatti_a:.2f} fatti / {xg_subiti_a:.2f} subiti" if xg_fatti_a else "N/D (Usa gol reali)"
+    xg_str_h = f"{xg_fatti_h:.2f} fatti / {xg_subiti_h:.2f} subiti (xG Cache)" if xg_fatti_h is not None else "N/D (Usa gol reali)"
+    xg_str_a = f"{xg_fatti_a:.2f} fatti / {xg_subiti_a:.2f} subiti (xG Cache)" if xg_fatti_a is not None else "N/D (Usa gol reali)"
 
     trend_h, molt_forma_h = calcola_trend_forma(giocate, casa)
     trend_a, molt_forma_a = calcola_trend_forma(giocate, fuori)
@@ -1605,7 +1708,6 @@ def estrai_top_10_europa(giorni_anticipo=5, top_n=15):
         return []
 
     giocate = df[df['Status'] == 'FINISHED'].copy()
-    avg_g_globale = max(1.1, pd.to_numeric(giocate['FTHG'], errors='coerce').mean())
     squadre_eu = sorted(set(matches_eu['HomeTeam'].dropna()).union(set(matches_eu['AwayTeam'].dropna())))
     df_minuti = carica_minuti_in_memoria(stagione="2026", squadre_coinvolte=squadre_eu, df_giocate=giocate)
 
@@ -1619,8 +1721,8 @@ def estrai_top_10_europa(giorni_anticipo=5, top_n=15):
         att_h, dif_h = get_stats(casa, True, giocate)
         att_a, dif_a = get_stats(fuori, False, giocate)
 
-        xg_fatti_h, xg_subiti_h = ottieni_xg_understat(casa)
-        xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori)
+        xg_fatti_h, xg_subiti_h = ottieni_xg_understat(casa, usa_remoto=False)
+        xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori, usa_remoto=False)
         if xg_fatti_h is not None and xg_fatti_a is not None:
             att_h = (att_h * 0.4) + (xg_fatti_h * 0.6)
             dif_h = (dif_h * 0.4) + (xg_subiti_h * 0.6)
@@ -1789,8 +1891,8 @@ def scansiona_segnali_gold(giorni_anticipo=3):
         att_h, dif_h = get_stats(casa, True, giocate)
         att_a, dif_a = get_stats(fuori, False, giocate)
 
-        xg_fatti_h, xg_subiti_h = ottieni_xg_understat(casa)
-        xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori)
+        xg_fatti_h, xg_subiti_h = ottieni_xg_understat(casa, usa_remoto=False)
+        xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori, usa_remoto=False)
         if xg_fatti_h is not None and xg_fatti_a is not None:
             att_h = (att_h * 0.4) + (xg_fatti_h * 0.6)
             dif_h = (dif_h * 0.4) + (xg_subiti_h * 0.6)
@@ -2409,3 +2511,33 @@ with tab4:
         st.write("")
         if st.button("🚀 Genera e Salva Pronostici Massivi", type="primary", use_container_width=True):
             genera_pronostici_massivi(giorni_massivi)
+
+    st.markdown("---")    
+    
+    st.subheader("🎯 Cache xG (CSV opzionale)")
+    st.caption("Carica un CSV con colonne: Squadra, xG_Fatti, xG_Subiti. Se manca o è vuoto, Delphi usa automaticamente i gol reali.")
+
+    uploaded_xg = st.file_uploader("Carica file CSV xG", type=["csv"], key="upload_xg_csv")
+    if uploaded_xg is not None:
+        try:
+            df_xg_up = pd.read_csv(uploaded_xg)
+            col_ok = all(c in df_xg_up.columns for c in ["Squadra", "xG_Fatti", "xG_Subiti"])
+            if col_ok:
+                if st.button("💾 Salva Cache xG", use_container_width=True):
+                    df_xg_up.to_csv(FILE_DB_XG, index=False)
+                    st.session_state["xg_mem_cache"] = {}
+                    st.session_state["xg_remote_disabled"] = False
+                    st.success(f"✅ Cache xG salvata ({len(df_xg_up)} squadre).")
+                    st.rerun()
+            else:
+                st.error("❌ Il CSV deve contenere le colonne: Squadra, xG_Fatti, xG_Subiti.")
+        except Exception as e:
+            st.error(f"Errore lettura CSV xG: {e}")
+
+    if os.path.exists(FILE_DB_XG):
+        st.info(f"📁 Cache xG attiva: `{FILE_DB_XG}`")
+        if st.button("🗑️ Rimuovi Cache xG (torna ai gol reali)", use_container_width=True):
+            os.remove(FILE_DB_XG)
+            st.session_state["xg_mem_cache"] = {}
+            st.success("✅ Cache xG rimossa: ora Delphi usa solo i gol reali.")
+            st.rerun()
