@@ -769,34 +769,44 @@ def aggiorna_database_calcio():
         st.error(f"Errore aggiornamento dati: {e}")
 
 def aggiorna_risultati_pronostici():
-    if not os.path.exists(FILE_DB_PRONOSTICI): return
+    if not os.path.exists(FILE_DB_PRONOSTICI):
+        return
     df = pd.read_csv(FILE_DB_PRONOSTICI)
     headers = {'X-Auth-Token': API_TOKEN}
 
     changes = 0
     progress_bar = st.progress(0)
+    ids_gia_verificati = set()
 
     for i, row in df.iterrows():
-        if row['Risultato_Reale'] == "N/D" and str(row['Match_ID']) not in ["N/A", "nan"]:
+        match_id_norm = normalizza_match_id(row.get('Match_ID'))
+        if row.get('Risultato_Reale') == "N/D" and match_id_norm:
+            if match_id_norm in ids_gia_verificati:
+                progress_bar.progress((i + 1) / len(df))
+                continue
             try:
-                match_id = int(float(row['Match_ID']))
+                match_id = int(match_id_norm)
                 url = f"https://api.football-data.org/v4/matches/{match_id}"
                 r = requests.get(url, headers=headers)
                 if r.status_code == 200:
                     data = r.json()
-                    if data['status'] == 'FINISHED':
-                        score = data['score']
-                        f_h = score['fullTime']['home']
-                        f_a = score['fullTime']['away']
-                        p_h = score['halfTime']['home']
-                        p_a = score['halfTime']['away']
+                    if data.get('status') == 'FINISHED':
+                        score = data.get('score', {})
+                        f_h = score.get('fullTime', {}).get('home')
+                        f_a = score.get('fullTime', {}).get('away')
+                        p_h = score.get('halfTime', {}).get('home')
+                        p_a = score.get('halfTime', {}).get('away')
 
-                        df.at[i, 'Risultato_Reale'] = f"{f_h}-{f_a}"
-                        df.at[i, 'PT_Reale'] = f"{p_h}-{p_a}"
-                        changes += 1
+                        if f_h is not None and f_a is not None:
+                            mask_id = df['Match_ID'].apply(normalizza_match_id) == match_id_norm
+                            df.loc[mask_id, 'Risultato_Reale'] = f"{int(f_h)}-{int(f_a)}"
+                            if p_h is not None and p_a is not None:
+                                df.loc[mask_id, 'PT_Reale'] = f"{int(p_h)}-{int(p_a)}"
+                            ids_gia_verificati.add(match_id_norm)
+                            changes += 1
                 time.sleep(1)
             except Exception as e:
-                print(f"Errore check match {row['Match_ID']}: {e}")
+                print(f"Errore check match {row.get('Match_ID')}: {e}")
         progress_bar.progress((i + 1) / len(df))
 
     if changes > 0:
