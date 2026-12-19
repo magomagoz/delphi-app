@@ -1572,8 +1572,6 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         "raw_sgf": sgf,
         "raw_sgc": sgc,
         "raw_sgo": sgo,
-        "mpg_top2": mpg_mug_res["mpg_top2"],
-        "mug_top2": mpg_mug_res["mug_top2"],
         "mpg_top3": mpg_mug_res["mpg_top3"],
         "mug_top3": mpg_mug_res["mug_top3"],
         "fonte_minuti": mpg_mug_res["fonte_minuti"],
@@ -1633,10 +1631,10 @@ def estrai_top_10_europa(giorni_anticipo=5, top_n=15):
         _, molt_a = calcola_trend_forma(giocate, fuori)
         m_h2h_h, m_h2h_a, _ = analizza_h2h(giocate, casa, fuori)
         molt_arb = analizza_severita_arbitro(giocate, str(m.get('Referee', 'N.D.')))
-
+        
+        avg_g = get_avg_goals_lega(giocate, m['League'], fallback_df=giocate)
         exp_h = max(0.05, (att_h * dif_a / avg_g) * molt_h * (2 - molt_arb) * m_h2h_h)
         exp_a = max(0.05, (att_a * dif_h / avg_g) * molt_a * (2 - molt_arb) * m_h2h_a)
-
         rho = calcola_rho_dinamico(casa, fuori, giocate)
         tasso_00_h = calcola_tasso_zero_zero(giocate, casa)
         tasso_00_a = calcola_tasso_zero_zero(giocate, fuori)
@@ -1938,7 +1936,7 @@ with tab1:
                 use_container_width=True
             )
         else:
-            st.info(f"🧊 Il palinsesto dei prossimi {giorni_radar} giorni non presenta match >60% nei campionati Gold.")
+            st.info(f"🧊 Il palinsesto dei prossimi {giorni_radar} giorni non presenta match >85% nei campionati Gold.")
 
     st.divider()
     st.subheader("🌍 Top 15 Europa (Pronostici Più Probabili)")
