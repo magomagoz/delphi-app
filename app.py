@@ -684,7 +684,8 @@ def calcola_trend_forma(df_giocate, squadra):
         else:
             stringa_trend.append("🔴")
 
-    moltiplicatore = round(0.8 + (punti / 12) * 0.4, 2)
+    moltiplicatore = round(0.92 + (punti / 12) * 0.16, 2)
+    
     return "".join(stringa_trend), moltiplicatore
 
 # --- 4. FUNZIONI AGGIORNAMENTO API ---
@@ -1337,6 +1338,7 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     match_id = m.get('ID', 'N/A')
     codice_lega = m['League']
     nome_lega = LEAGUE_MAP.get(codice_lega, codice_lega)
+    avg_g = get_avg_goals_lega(giocate, m['League'], fallback_df=giocate)
 
     giocate = df[df['Status'] == 'FINISHED'].copy()
     arbitro = str(m.get('Referee', 'N.D.'))
@@ -1371,8 +1373,8 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     exp_a = (att_a * dif_h / avg_g) * molt_forma_a * (2 - molt_arbitro) * pen_a * m_h2h_a
 
     if is_big_match:
-        exp_h *= 0.88
-        exp_a *= 0.88
+    exp_h = max(0.85, min(3.2, exp_h))
+    exp_a = max(0.65, min(2.8, exp_a))
 
     p1, px, p2, pu, pg, tot = 0,0,0,0,0,0
     sgf, sgc, sgo = {i:0 for i in range(12)}, {i:0 for i in range(6)}, {i:0 for i in range(6)}
@@ -1382,7 +1384,6 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
 
     tasso_00_h = calcola_tasso_zero_zero(giocate, casa)
     tasso_00_a = calcola_tasso_zero_zero(giocate, fuori)
-    zip_mult = 1.15 if (tasso_00_h >= 0.25 and tasso_00_a >= 0.25) else 1.0    
 
     soglia_zip = 0.25
     zip_multiplier = 1.0
@@ -1612,7 +1613,7 @@ def estrai_top_10_europa(giorni_anticipo=5, top_n=15):
         return []
 
     giocate = df[df['Status'] == 'FINISHED'].copy()
-    avg_g = max(1.1, pd.to_numeric(giocate['FTHG'], errors='coerce').mean())
+    avg_g_globale = max(1.1, pd.to_numeric(giocate['FTHG'], errors='coerce').mean())
     squadre_eu = sorted(set(matches_eu['HomeTeam'].dropna()).union(set(matches_eu['AwayTeam'].dropna())))
     df_minuti = carica_minuti_in_memoria(stagione="2026", squadre_coinvolte=squadre_eu, df_giocate=giocate)
 
@@ -1784,7 +1785,6 @@ def scansiona_segnali_gold(giorni_anticipo=3):
     if matches_target.empty: return []
 
     giocate = df[df['Status'] == 'FINISHED'].copy()
-    avg_g = max(1.1, pd.to_numeric(giocate['FTHG'], errors='coerce').mean())
     squadre_radar = sorted(set(matches_target['HomeTeam'].dropna()).union(set(matches_target['AwayTeam'].dropna())))
     df_minuti = carica_minuti_in_memoria(stagione="2026", squadre_coinvolte=squadre_radar, df_giocate=giocate)
     segnali = []
@@ -1792,6 +1792,7 @@ def scansiona_segnali_gold(giorni_anticipo=3):
     for _, m in matches_target.iterrows():
         casa, fuori = m['HomeTeam'], m['AwayTeam']
         nome_lega_radar = LEAGUE_MAP.get(m['League'], m['League'])
+        avg_g = get_avg_goals_lega(giocate, m['League'], fallback_df=giocate)
 
         att_h, dif_h = get_stats(casa, True, giocate)
         att_a, dif_a = get_stats(fuori, False, giocate)
