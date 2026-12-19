@@ -2520,9 +2520,27 @@ with tab4:
     uploaded_xg = st.file_uploader("Carica file CSV xG", type=["csv"], key="upload_xg_csv")
     if uploaded_xg is not None:
         try:
-            df_xg_up = pd.read_csv(uploaded_xg)
+            df_xg_up = pd.read_csv(uploaded_xg, sep=None, engine="python", encoding="utf-8-sig")
+            df_xg_up.columns = [str(c).strip() for c in df_xg_up.columns]
+
+            rename_map = {}
+            for c in df_xg_up.columns:
+                low = c.lower()
+                if low in ("squadra", "team"):
+                    rename_map[c] = "Squadra"
+                elif low in ("xg_fatti", "xgf", "xg for"):
+                    rename_map[c] = "xG_Fatti"
+                elif low in ("xg_subiti", "xga", "xg against"):
+                    rename_map[c] = "xG_Subiti"
+            if rename_map:
+                df_xg_up = df_xg_up.rename(columns=rename_map)
+
             col_ok = all(c in df_xg_up.columns for c in ["Squadra", "xG_Fatti", "xG_Subiti"])
             if col_ok:
+                df_xg_up["xG_Fatti"] = pd.to_numeric(df_xg_up["xG_Fatti"].astype(str).str.replace(",", "."), errors="coerce")
+                df_xg_up["xG_Subiti"] = pd.to_numeric(df_xg_up["xG_Subiti"].astype(str).str.replace(",", "."), errors="coerce")
+                df_xg_up = df_xg_up.dropna(subset=["Squadra", "xG_Fatti", "xG_Subiti"])
+
                 if st.button("💾 Salva Cache xG", use_container_width=True):
                     df_xg_up.to_csv(FILE_DB_XG, index=False)
                     st.session_state["xg_mem_cache"] = {}
@@ -2530,7 +2548,7 @@ with tab4:
                     st.success(f"✅ Cache xG salvata ({len(df_xg_up)} squadre).")
                     st.rerun()
             else:
-                st.error("❌ Il CSV deve contenere le colonne: Squadra, xG_Fatti, xG_Subiti.")
+                st.error(f"❌ Colonne trovate: {list(df_xg_up.columns)}. Servono: Squadra, xG_Fatti, xG_Subiti.")
         except Exception as e:
             st.error(f"Errore lettura CSV xG: {e}")
 
