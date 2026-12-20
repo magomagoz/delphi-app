@@ -1,7 +1,7 @@
 name: Radar Telegram Mattutino
 on:
   schedule:
-    - cron: '0 8 * * *' # Esegue ogni giorno alle 08:00 UTC
+    - cron: '0 7 * * *' # Esegue ogni giorno alle 08:00 UTC
 jobs:
   build:
     runs-on: ubuntu-latest
