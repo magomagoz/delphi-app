@@ -1106,6 +1106,10 @@ def analizza_h2h(df_giocate, casa, fuori):
     return bonus_h2h_casa, bonus_h2h_fuori, testo_h2h
 
 def get_stats(team, is_home_side, df_giocate):
+    if 'Date' in df_giocate.columns:
+    df_giocate = df_giocate.copy()
+    df_giocate['Date'] = pd.to_datetime(df_giocate['Date'], utc=True, errors='coerce')
+    
     df_giocate = df_giocate.sort_values('Date')
     t = df_giocate[(df_giocate['HomeTeam'] == team) | (df_giocate['AwayTeam'] == team)].tail(15)
 
@@ -1991,7 +1995,7 @@ def highlight_winners(row):
             ('SGC', lambda: check_in_list(row['SGC'], h)),
             ('SGO', lambda: check_in_list(row['SGO'], a)),
             ('Top 6 RE Finali', lambda: check_in_list(row['Top 6 RE Finali'], row['Risultato_Reale'])),
-            ('Top 3 RE 1°T', lambda: check_in_list(row['Top 3 RE 1°T'], row['PT_Reale'])),
+            ('Top 3 RE 1°T', lambda: check_in_list(row['Top 3 RE 1°T'], f"{ph}-{pa}")),            
             ('Top 3 HT/FT', lambda: check_in_list(row['Top 3 HT/FT'], real_htft)),
             ('MPG Top 2', lambda: check_mpg_top2(row.get('MPG Top 2', 'N/D'), h, a, ph, pa)),
             ('MUG Top 2', lambda: check_mug_top2(row.get('MUG Top 2', 'N/D'), h, a, ph, pa))
