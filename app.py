@@ -938,7 +938,7 @@ def genera_pronostici_massivi(giorni_anticipo=7):
     columns = get_db_columns()
     if os.path.exists(FILE_DB_PRONOSTICI):
         df_pron = pd.read_csv(FILE_DB_PRONOSTICI)
-        id_fatti = df_pron['Match_ID'].astype(str).tolist()
+        id_fatti = df_pron['normalizza_match_id'].astype(str).tolist()
     else:
         df_pron = pd.DataFrame(columns=columns)
         id_fatti = []
