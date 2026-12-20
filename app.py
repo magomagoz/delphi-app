@@ -938,13 +938,13 @@ def genera_pronostici_massivi(giorni_anticipo=7):
     columns = get_db_columns()
     if os.path.exists(FILE_DB_PRONOSTICI):
         df_pron = pd.read_csv(FILE_DB_PRONOSTICI)
-        id_fatti = df_pron['normalizza_match_id'].astype(str).tolist()
+        id_fatti = df_pron['Match_ID'].apply(normalizza_match_id).tolist()
     else:
         df_pron = pd.DataFrame(columns=columns)
         id_fatti = []
 
-    match_da_fare = match_validi[~match_validi['ID'].astype(str).isin(id_fatti)]
-
+    match_da_fare = match_validi[~match_validi['ID'].apply(normalizza_match_id).isin(id_fatti)]
+    
     if match_da_fare.empty:
         st.info("👍 Tutti i match dei prossimi 7 giorni sono già stati pronosticati e salvati!")
         return
