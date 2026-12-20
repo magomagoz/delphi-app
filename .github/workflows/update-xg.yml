@@ -2,7 +2,7 @@ name: Aggiorna Cache xG Settimanale
 
 on:
   schedule:
-    - cron: "0 6 * * 1" # Ogni lunedì alle 06:00 UTC
+    - cron: "0 6 * * 2" # Ogni martedì alle 06:00 UTC
   workflow_dispatch: {} # Permette il lancio manuale da GitHub Actions
 
 permissions:
