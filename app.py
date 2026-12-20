@@ -20,7 +20,8 @@ MAPPA_UNDERSTAT = {
     'Verona': 'Verona', 'Empoli': 'Empoli', 'Lecce': 'Lecce',
     'Udinese': 'Udinese', 'Cagliari': 'Cagliari', 'Frosinone': 'Frosinone',
     'Salernitana': 'Salernitana', 'Monza': 'Monza', 'Como': 'Como',
-    'Parma': 'Parma', 'Venezia': 'Venezia',
+    'Parma': 'Parma', 'Venezia': 'Venezia', 'Internazionale': 'Inter', 'FC Internazionale Milano': 'Inter',
+    'Hellas Verona': 'Verona', 'Parma Calcio 1913': 'Parma', 'Como 1907': 'Como',
 
     # --- PREMIER LEAGUE ---
     'Man City': 'Manchester_City', 'Manchester City': 'Manchester_City',
@@ -34,7 +35,9 @@ MAPPA_UNDERSTAT = {
     'Crystal Palace': 'Crystal_Palace', 'Everton': 'Everton',
     'Brentford': 'Brentford', 'Fulham': 'Fulham', 'Bournemouth': 'Bournemouth',
     'Luton': 'Luton', 'Burnley': 'Burnley', 'Sheffield Utd': 'Sheffield_United',
-    'Leicester': 'Leicester', 'Ipswich': 'Ipswich', 'Southampton': 'Southampton',
+    'Leicester': 'Leicester', 'Ipswich': 'Ipswich', 'Southampton': 'Southampton', 'Man Utd': 'Manchester_United',
+    'Nottingham Forest': 'Nottingham_Forest', 'Brighton & Hove Albion': 'Brighton', 'West Ham United': 'West_Ham',
+    'Leicester City': 'Leicester', 'Ipswich Town': 'Ipswich'
 
     # --- LA LIGA ---
     'Real Madrid': 'Real_Madrid', 'Barcelona': 'Barcelona',
@@ -49,6 +52,7 @@ MAPPA_UNDERSTAT = {
     'Mallorca': 'Mallorca', 'Celta Vigo': 'Celta_Vigo', 'Celta': 'Celta_Vigo',
     'Cadiz': 'Cadiz', 'Almeria': 'Almeria', 'Granada': 'Granada',
     'Valladolid': 'Valladolid', 'Leganes': 'Leganes', 'Espanyol': 'Espanyol',
+    'Atlético': 'Atletico_Madrid', 'Alavés': 'Alaves', 'Leganés': 'Leganes', 'Real Valladolid': 'Valladolid', 'Sporting Gijón': 'Sporting_Gijon',
 
     # --- BUNDESLIGA ---
     'Bayern Munich': 'Bayern_Munich', 'Bayern': 'Bayern_Munich',
@@ -63,7 +67,8 @@ MAPPA_UNDERSTAT = {
     'M\'gladbach': 'Borussia_M.Gladbach', 'Gladbach': 'Borussia_M.Gladbach', 'Borussia Monchengladbach': 'Borussia_M.Gladbach',
     'Union Berlin': 'Union_Berlin', 'Bochum': 'Bochum',
     'Koln': 'FC_Cologne', 'Cologne': 'FC_Cologne', 'Darmstadt': 'Darmstadt',
-    'St. Pauli': 'St_Pauli', 'Kiel': 'Holstein_Kiel',
+    'St. Pauli': 'St_Pauli', 'Kiel': 'Holstein_Kiel', 'Bayern': 'Bayern_Munich', 'FC Bayern': 'Bayern_Munich', 'RB Leipzig': 'RB_Leipzig',
+    'Borussia M\'gladbach': 'Borussia_M.Gladbach', 'Köln': 'FC_Cologne',
 
     # --- LIGUE 1 ---
     'PSG': 'Paris_Saint_Germain', 'Paris SG': 'Paris_Saint_Germain', 'Paris Saint-Germain': 'Paris_Saint_Germain',
@@ -74,7 +79,8 @@ MAPPA_UNDERSTAT = {
     'Montpellier': 'Montpellier', 'Strasbourg': 'Strasbourg',
     'Nantes': 'Nantes', 'Le Havre': 'Le_Havre', 'Havre': 'Le_Havre',
     'Lorient': 'Lorient', 'Metz': 'Metz', 'Clermont': 'Clermont_Foot',
-    'Auxerre': 'Auxerre', 'Angers': 'Angers', 'Saint-Etienne': 'Saint-Etienne',
+    'Auxerre': 'Auxerre', 'Angers': 'Angers', 'Saint-Etienne': 'Saint-Etienne', 'Paris SG': 'Paris_Saint_Germain', 'Olympique Lyonnais': 'Lyon',
+    'Olympique de Marseille': 'Marseille', 'AS Monaco': 'Monaco', 'Stade Brestois': 'Brest',
 
     # Varianti extra comuni da API / report
     'AC Milan': 'AC_Milan',
@@ -98,7 +104,13 @@ MAPPA_UNDERSTAT = {
     'RCD Espanyol': 'Espanyol',
     'Deportivo Alavés': 'Alaves',
     'CD Leganés': 'Leganes',
-    'UD Las Palmas': 'Las_Palmas'
+    'UD Las Palmas': 'Las_Palmas',
+    'Feyenoord': 'Feyenoord',
+    'FC Twente': 'Twente',
+    'PSV Eindhoven': 'PSV_Eindhoven',
+    'Sporting CP': 'Sporting_CP',
+    'FC Porto': 'Porto'
+
 }
 
 COLONNE_MINUTI_GOL = [
