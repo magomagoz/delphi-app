@@ -109,7 +109,9 @@ MAPPA_UNDERSTAT = {
     'FC Twente': 'Twente',
     'PSV Eindhoven': 'PSV_Eindhoven',
     'Sporting CP': 'Sporting_CP',
-    'FC Porto': 'Porto'
+    'FC Porto': 'Porto',
+    'Deportivo La Coruna': 'Acoruna',
+    'Deportivo La Coruna': 'Deportivo'
 
 }
 
@@ -465,10 +467,54 @@ FILE_DB_CALCIO = 'database_pro_stagione_in_corso.csv'
 FILE_DB_PRONOSTICI = 'database_pronostici.csv'
 
 def pulisci_per_pdf(testo):
-    """Rimuove emoji e caratteri speciali che mandano in crash FPDF"""
-    if not isinstance(testo, str):
-        return str(testo)
-    return testo.encode('latin-1', 'ignore').decode('latin-1')
+    if not testo:
+        return ""
+    pulito = "".join(
+        ch for ch in str(testo)
+        if ord(ch) < 0x2600 or ch in ("|", ":", "-", "/", "(", ")", ".", ",")
+    ).strip()
+    return pulito.encode("latin-1", "ignore").decode("latin-1")
+    
+def _disegna_box_pdf(pdf, titolo, testo, bg_rgb, border_rgb, h_riga=4.8, pad_y=2.0):
+    testo_pulito = pulisci_per_pdf(testo or "").strip()
+    if not testo_pulito:
+        return
+
+    x = 10
+    larghezza = 190
+    y_inizio = pdf.get_y()
+
+    # Calcola altezza effettiva usando una copia o misurando le righe
+    pdf.set_font("Arial", 'B', 8.5)
+    titolo_pulito = pulisci_per_pdf(titolo)
+    pdf.set_font("Arial", '', 8.5)
+    righe = pdf.multi_cell(larghezza - 6, h_riga, testo_pulito, split_only=True)
+    altezza = max(11.0, pad_y * 2 + 5.0 + len(righe) * h_riga)
+
+    # Se non ci sta nella pagina corrente, vai a capo
+    if y_inizio + altezza > (297 - 8):
+        pdf.add_page()
+        y_inizio = pdf.get_y()
+
+    pdf.set_fill_color(*bg_rgb)
+    pdf.set_draw_color(*border_rgb)
+    pdf.set_line_width(0.6)
+    pdf.rect(x, y_inizio, larghezza, altezza, 'DF')
+
+    pdf.set_xy(x + 3, y_inizio + pad_y)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Arial", 'B', 8.5)
+    pdf.cell(0, 4.8, titolo_pulito, ln=True)
+
+    pdf.set_x(x + 3)
+    pdf.set_font("Arial", '', 8.5)
+    pdf.multi_cell(larghezza - 6, h_riga, testo_pulito)
+
+    pdf.set_draw_color(0, 0, 0)
+    pdf.set_line_width(0.2)
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_y(y_inizio + altezza + 2.0)
+
 
 def genera_pdf_pronostico(d):
     pdf = FPDF()
@@ -480,9 +526,11 @@ def genera_pdf_pronostico(d):
     pdf.rect(0, 0, 210, 30, 'F')
 
     try:
-        pdf.image(d['logo_casa'], 15, 6, 18)
-        pdf.image(d['logo_fuori'], 175, 6, 18)
-    except:
+        if d.get('logo_casa'):
+            pdf.image(d['logo_casa'], 15, 6, 18)
+        if d.get('logo_fuori'):
+            pdf.image(d['logo_fuori'], 175, 6, 18)
+    except Exception:
         pass
 
     pdf.set_y(6)
@@ -501,14 +549,51 @@ def genera_pdf_pronostico(d):
 
     pdf.set_font("Arial", 'I', 9.5)
     pdf.cell(0, 5.5, f"Campionato: {pulisci_per_pdf(d.get('League', 'N.D.'))}  |  Evento del {d['Data']} - Ore {d['Ora']}", ln=True, align='C')
-
-    if d.get('is_big_match'):
-        pdf.set_font("Arial", 'B', 8.5)
-        pdf.set_text_color(200, 0, 0)
-        pdf.cell(0, 5, "ATTENZIONE: Big Match/Derby - Probabile partita molto tattica", ln=True, align='C')
-
-    pdf.set_text_color(0, 0, 0)
     pdf.ln(1.5)
+
+    # --- 2B. RIQUADRI COLORATI (ROSSO / BLU / VERDE) ---
+    alert_parti = []
+    if d.get('is_big_match'):
+        alert_parti.append("Big Match/Derby: probabile partita molto tattica.")
+    if d.get('is_fine_stagione'):
+        alert_parti.append("Allerta fine stagione: rush finale.")
+    if not d.get('rodaggio_completato', True):
+        alert_parti.append("Campionato in fase iniziale (< 5 match per squadra).")
+    if alert_parti:
+        _disegna_box_pdf(
+            pdf,
+            "ALERT MATCH",
+            "  |  ".join(alert_parti),
+            bg_rgb=(135, 28, 38),
+            border_rgb=(239, 68, 68),
+        )
+
+    insight_txt = d.get('market_advice', '')
+    if insight_txt:
+        _disegna_box_pdf(
+            pdf,
+            "INSIGHT DELPHI",
+            insight_txt,
+            bg_rgb=(16, 42, 67),
+            border_rgb=(56, 189, 248),
+        )
+
+    try:
+        fiducia_val = int(str(d.get('Fiducia', '0')).replace('%', '').strip())
+    except ValueError:
+        fiducia_val = 0
+
+    if fiducia_val >= 60:
+        fid_txt = f"FIDUCIA ALTA ({fiducia_val}%): Ottima affidabilita per 1X2 e Risultati Esatti."
+        fid_bg, fid_border = (15, 61, 46), (52, 211, 153)
+    elif fiducia_val < 50:
+        fid_txt = f"FIDUCIA BASSA ({fiducia_val}%): Match altamente imprevedibile. Valutare solo U/O 2.5 o NoBet."
+        fid_bg, fid_border = (113, 63, 18), (250, 204, 21)
+    else:
+        fid_txt = f"FIDUCIA MEDIA ({fiducia_val}%): Valutazione equilibrata sui mercati principali."
+        fid_bg, fid_border = (15, 61, 46), (52, 211, 153)
+
+    _disegna_box_pdf(pdf, "FIDUCIA", fid_txt, bg_rgb=fid_bg, border_rgb=fid_border)
 
     # --- 3. INFO TECNICHE ---
     pdf.set_fill_color(240, 240, 240)
@@ -536,7 +621,8 @@ def genera_pdf_pronostico(d):
     pdf.set_font("Arial", '', 8.5)
 
     def converti_forma(trend_emoji):
-        if not trend_emoji: return "N.D."
+        if not trend_emoji:
+            return "N.D."
         t = trend_emoji.replace('🟢', ' V ').replace('🟡', ' N ').replace('🔴', ' P ')
         return pulisci_per_pdf(t)
 
