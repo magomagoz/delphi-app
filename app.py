@@ -1173,7 +1173,12 @@ def analizza_performance_campionato(camp_filtro, solo_gold=False):
             st.error("Il database non contiene la colonna 'League'. Prova a fare una nuova analisi per rigenerare il file correttamente.")
             return
 
-        df_v = df_cron[(df_cron['Risultato_Reale'] != "N/D") & (df_cron['PT_Reale'] != "N/D")].copy()
+        df_v = df_cron[
+            df_cron['Risultato_Reale'].notna() &
+            df_cron['PT_Reale'].notna() &
+            (df_cron['Risultato_Reale'].astype(str).str.strip() != "N/D") &
+            (df_cron['PT_Reale'].astype(str).str.strip() != "N/D")
+        ].copy()
 
         if solo_gold and 'Categoria' in df_v.columns:
             df_v = df_v[df_v['Categoria'] == '🏆 GOLD']
@@ -1313,8 +1318,12 @@ def trova_super_squadre(soglia=0.85, min_match=2, mercato_filtro="Tutti", solo_g
 
     try:
         df_cron = pd.read_csv(FILE_DB_PRONOSTICI)
-        df_v = df_cron[(df_cron['Risultato_Reale'] != "N/D") & (df_cron['PT_Reale'] != "N/D")].copy()
-
+        df_v = df_cron[
+            df_cron['Risultato_Reale'].notna() &
+            df_cron['PT_Reale'].notna() &
+            (df_cron['Risultato_Reale'].astype(str).str.strip() != "N/D") &
+            (df_cron['PT_Reale'].astype(str).str.strip() != "N/D")
+        ].copy()
         if solo_gold and 'Categoria' in df_v.columns:
             df_v = df_v[df_v['Categoria'] == '🏆 GOLD']
 
