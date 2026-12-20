@@ -38,7 +38,7 @@ MAPPA_UNDERSTAT = {
 
     # --- LA LIGA ---
     'Real Madrid': 'Real_Madrid', 'Barcelona': 'Barcelona',
-    'Atletico': 'Atletico_Madrid', 'Atletico Madrid': 'Atletico_Madrid',
+    'Atletico': 'Atletico_Madrid', 'Atletico Madrid': 'Atletico_Madrid', 'Atleti': 'Atletico_Madrid',
     'Girona': 'Girona', 'Athletic Bilbao': 'Athletic_Club', 'Athletic': 'Athletic_Club',
     'Real Sociedad': 'Real_Sociedad', 'Sociedad': 'Real_Sociedad',
     'Betis': 'Real_Betis', 'Real Betis': 'Real_Betis',
