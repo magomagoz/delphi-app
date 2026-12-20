@@ -2247,9 +2247,9 @@ with tab1:
             st.caption(f"Fonte dati: **{d.get('fonte_minuti', 'Stima Modello')}** | Media storica MPG: **{d.get('media_mpg_str', 'N.D.')}** | Media storica MUG: **{d.get('media_mug_str', 'N.D.')}**")
             c_mpg, c_mug = st.columns(2)
             with c_mpg:
-                st.info(f"⚡ **MPG - MINUTO PRIMO GOL (Top 2 Fasce)**\n\n{d.get('mpg_top2', 'N.D.')}")
+                st.info(f"⚡ **MPG - MINUTO PRIMO GOL (Top 2 Fasce)**\n\n{d.get('MPG Top 2', 'N.D.')}")
             with c_mug:
-                st.info(f"🏁 **MUG - MINUTO ULTIMO GOL (Top 2 Fasce)**\n\n{d.get('mug_top2', 'N.D.')}")
+                st.info(f"🏁 **MUG - MINUTO ULTIMO GOL (Top 2 Fasce)**\n\n{d.get('MUG Top 2', 'N.D.')}")
 
             # --- INIZIO BLOCCO KELLY POTENZIATO ---
             st.divider()
