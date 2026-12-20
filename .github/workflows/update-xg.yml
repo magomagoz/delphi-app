@@ -1,29 +1,107 @@
 name: Aggiorna Cache xG Settimanale
+
 on:
   schedule:
-    - cron: "0 6 * * 2" # Ogni lunedì alle 06:00 UTC
-  workflow_dispatch: {}
+    - cron: "0 6 * * 1" # Ogni lunedì alle 06:00 UTC
+  workflow_dispatch: {} # Permette il lancio manuale da GitHub Actions
 
 permissions:
   contents: write
+
+concurrency:
+  group: update-xg-cache
+  cancel-in-progress: false
 
 jobs:
   update-xg:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt
-      - env:
+          cache: "pip"
+
+      - name: Installa dipendenze
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          else
+            pip install pandas requests
+          fi
+
+      - name: Esegui aggiorna_xg.py
+        env:
           XG_FEED_URL: ${{ secrets.XG_FEED_URL }}
           XG_API_KEY: ${{ secrets.XG_API_KEY }}
           XG_SOURCE_CSV: ${{ vars.XG_SOURCE_CSV }}
-        run: python aggiorna_xg.py --output xg_cache_stagione.csv --allow-empty
-      - run: |
+        run: |
+          if [ -f aggiorna_xg.py ]; then
+            python aggiorna_xg.py --output xg_cache_stagione.csv --allow-empty || python aggiorna_xg.py
+          elif [ -f scripts/aggiorna_xg.py ]; then
+            python scripts/aggiorna_xg.py --output xg_cache_stagione.csv --allow-empty || python scripts/aggiorna_xg.py
+          else
+            echo "Errore: aggiorna_xg.py non trovato"
+            exit 1
+          fi
+
+      - name: Normalizza e valida xg_cache_stagione.csv
+        run: |
+          python - <<'EOF'
+          import os
+          import pandas as pd
+
+          path = "xg_cache_stagione.csv"
+          if not os.path.exists(path) or os.path.getsize(path) == 0:
+              print("xg_cache_stagione.csv assente o vuoto: nessun commit.")
+              raise SystemExit(0)
+
+          df = pd.read_csv(path, sep=None, engine="python", encoding="utf-8-sig")
+          df = df.dropna(axis=1, how="all")
+          df.columns = [str(c).strip() for c in df.columns]
+
+          rename_map = {}
+          for c in df.columns:
+              low = c.lower()
+              if low in ("squadra", "team"):
+                  rename_map[c] = "Squadra"
+              elif low in ("xg_fatti", "xgf", "xg for"):
+                  rename_map[c] = "xG_Fatti"
+              elif low in ("xg_subiti", "xga", "xg against"):
+                  rename_map[c] = "xG_Subiti"
+              elif low in ("aggiornato_il", "updated_at"):
+                  rename_map[c] = "Aggiornato_Il"
+          df = df.rename(columns=rename_map)
+
+          required = {"Squadra", "xG_Fatti", "xG_Subiti"}
+          if not required.issubset(df.columns):
+              raise SystemExit(f"Colonne mancanti in xg_cache_stagione.csv: {list(df.columns)}")
+
+          df["Squadra"] = df["Squadra"].astype(str).str.strip()
+          for col in ("xG_Fatti", "xG_Subiti"):
+              df[col] = pd.to_numeric(
+                  df[col].astype(str).str.replace(",", ".", regex=False),
+                  errors="coerce",
+              )
+
+          df = df[df["Squadra"] != ""].dropna(subset=["xG_Fatti", "xG_Subiti"])
+          df = df.drop_duplicates(subset=["Squadra"], keep="last")
+          df.to_csv(path, index=False)
+          print(f"CSV validato: {len(df)} squadre.")
+          EOF
+
+      - name: Commit e push se ci sono modifiche
+        run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add xg_cache_stagione.csv
-          git diff --staged --quiet || git commit -m "chore: aggiorna xg_cache_stagione.csv"
-          git push
+          if git diff --staged --quiet; then
+            echo "Nessuna modifica a xg_cache_stagione.csv."
+          else
+            git commit -m "chore: aggiorna xg_cache_stagione.csv"
+            git push
+          fi
