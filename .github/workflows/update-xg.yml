@@ -2,7 +2,7 @@ name: Aggiorna Cache xG Settimanale
 
 on:
   schedule:
-    - cron: "0 6 * * 2" # Ogni martedì alle 06:00 UTC
+    - cron: "0 6 * * 2" # Ogni lunedì alle 06:00 UTC
   workflow_dispatch: {} # Permette il lancio manuale da GitHub Actions
 
 permissions:
@@ -41,9 +41,9 @@ jobs:
           XG_SOURCE_CSV: ${{ vars.XG_SOURCE_CSV }}
         run: |
           if [ -f aggiorna_xg.py ]; then
-            python aggiorna_xg.py --output xg_cache_stagione.csv --allow-empty || python aggiorna_xg.py
+            python aggiorna_xg.py
           elif [ -f scripts/aggiorna_xg.py ]; then
-            python scripts/aggiorna_xg.py --output xg_cache_stagione.csv --allow-empty || python scripts/aggiorna_xg.py
+            python scripts/aggiorna_xg.py
           else
             echo "Errore: aggiorna_xg.py non trovato"
             exit 1
