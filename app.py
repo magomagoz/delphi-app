@@ -1107,11 +1107,11 @@ def analizza_h2h(df_giocate, casa, fuori):
 
 def get_stats(team, is_home_side, df_giocate):
     if 'Date' in df_giocate.columns:
-    df_giocate = df_giocate.copy()
-    df_giocate['Date'] = pd.to_datetime(df_giocate['Date'], utc=True, errors='coerce')
-    
-    df_giocate = df_giocate.sort_values('Date')
-    t = df_giocate[(df_giocate['HomeTeam'] == team) | (df_giocate['AwayTeam'] == team)].tail(15)
+        df_giocate = df_giocate.copy()
+        df_giocate['Date'] = pd.to_datetime(df_giocate['Date'], utc=True, errors='coerce')
+        
+        df_giocate = df_giocate.sort_values('Date')
+        t = df_giocate[(df_giocate['HomeTeam'] == team) | (df_giocate['AwayTeam'] == team)].tail(15)
 
     if t.empty: return 1.2, 1.2
 
