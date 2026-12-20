@@ -37,7 +37,7 @@ MAPPA_UNDERSTAT = {
     'Luton': 'Luton', 'Burnley': 'Burnley', 'Sheffield Utd': 'Sheffield_United',
     'Leicester': 'Leicester', 'Ipswich': 'Ipswich', 'Southampton': 'Southampton', 'Man Utd': 'Manchester_United',
     'Nottingham Forest': 'Nottingham_Forest', 'Brighton & Hove Albion': 'Brighton', 'West Ham United': 'West_Ham',
-    'Leicester City': 'Leicester', 'Ipswich Town': 'Ipswich'
+    'Leicester City': 'Leicester', 'Ipswich Town': 'Ipswich',
 
     # --- LA LIGA ---
     'Real Madrid': 'Real_Madrid', 'Barcelona': 'Barcelona',
