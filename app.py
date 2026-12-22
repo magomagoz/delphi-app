@@ -1,4 +1,4 @@
-Ora vorrei che verificassi i messaggi telegram di Delphi: import streamlit as st
+import streamlit as st
 import pandas as pd
 import math
 import requests
