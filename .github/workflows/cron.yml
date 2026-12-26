@@ -34,19 +34,35 @@ jobs:
             pip install pandas requests
           fi
 
-      - name: Esegui aggiorna_xg.py
+      - name: Genera proxy xG dal DB calcio
+        run: |
+          if [ -f genera_xg_proxy.py ]; then
+            python genera_xg_proxy.py
+          elif [ -f scripts/genera_xg_proxy.py ]; then
+            python scripts/genera_xg_proxy.py
+          else
+            echo "Errore: genera_xg_proxy.py non trovato"
+            exit 1
+          fi
+
+      - name: Aggiorna e normalizza xg_cache_stagione.csv
         env:
           XG_FEED_URL: ${{ secrets.XG_FEED_URL }}
           XG_API_KEY: ${{ secrets.XG_API_KEY }}
-          XG_SOURCE_CSV: ${{ vars.XG_SOURCE_CSV }}
+          XG_SOURCE_CSV: xg_cache_stagione.csv
         run: |
-          if [ -f aggiorna_xg.py ]; then
-            python aggiorna_xg.py
-          elif [ -f scripts/aggiorna_xg.py ]; then
-            python scripts/aggiorna_xg.py
+          if [ -n "$XG_FEED_URL" ]; then
+            if [ -f aggiorna_xg.py ]; then
+              python aggiorna_xg.py --feed-url "$XG_FEED_URL" --replace-all
+            elif [ -f scripts/aggiorna_xg.py ]; then
+              python scripts/aggiorna_xg.py --feed-url "$XG_FEED_URL" --replace-all
+            fi
           else
-            echo "Errore: aggiorna_xg.py non trovato"
-            exit 1
+            if [ -f aggiorna_xg.py ]; then
+              python aggiorna_xg.py --source-csv "xg_cache_stagione.csv" --replace-all
+            elif [ -f scripts/aggiorna_xg.py ]; then
+              python scripts/aggiorna_xg.py --source-csv "xg_cache_stagione.csv" --replace-all
+            fi
           fi
 
       - name: Normalizza e valida xg_cache_stagione.csv
