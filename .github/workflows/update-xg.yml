@@ -50,6 +50,7 @@ jobs:
           fi
 
       - name: Normalizza e valida xg_cache_stagione.csv
+        id: validate
         run: |
           python - <<'EOF'
           import os
@@ -58,6 +59,8 @@ jobs:
           path = "xg_cache_stagione.csv"
           if not os.path.exists(path) or os.path.getsize(path) == 0:
               print("xg_cache_stagione.csv assente o vuoto: nessun commit.")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("rows=0\n")
               raise SystemExit(0)
 
           df = pd.read_csv(path, sep=None, engine="python", encoding="utf-8-sig")
@@ -92,16 +95,97 @@ jobs:
           df = df.drop_duplicates(subset=["Squadra"], keep="last")
           df.to_csv(path, index=False)
           print(f"CSV validato: {len(df)} squadre.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"rows={len(df)}\n")
           EOF
 
       - name: Commit e push se ci sono modifiche
+        id: commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          was_tracked=0
+          if git ls-files --error-unmatch xg_cache_stagione.csv >/dev/null 2>&1; then
+            was_tracked=1
+          fi
+
           git add xg_cache_stagione.csv
           if git diff --staged --quiet; then
             echo "Nessuna modifica a xg_cache_stagione.csv."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "action=none" >> "$GITHUB_OUTPUT"
           else
+            if [ "$was_tracked" -eq 0 ]; then
+              action="creato"
+            else
+              action="aggiornato"
+            fi
             git commit -m "chore: aggiorna xg_cache_stagione.csv"
             git push
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+            echo "action=${action}" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Notifica Telegram su file creato/aggiornato
+        if: steps.commit.outputs.updated == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FILE_ACTION: ${{ steps.commit.outputs.action }}
+          ROWS_COUNT: ${{ steps.validate.outputs.rows }}
+          REPO_NAME: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python - <<'EOF'
+          import os, requests
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          if not token or not chat_id:
+              print("Telegram non configurato: salto notifica.")
+              raise SystemExit(0)
+
+          action = os.environ.get("FILE_ACTION", "aggiornato")
+          rows = os.environ.get("ROWS_COUNT", "?")
+          repo = os.environ.get("REPO_NAME", "")
+          run_url = os.environ.get("RUN_URL", "")
+
+          text = (
+              f"📊 Cache xG ({repo})\n"
+              f"File xg_cache_stagione.csv {action} ({rows} squadre).\n"
+              f"Log: {run_url}"
+          )
+          r = requests.post(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+              timeout=15,
+          )
+          r.raise_for_status()
+          EOF
+
+      - name: Notifica Telegram in caso di errore
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REPO_NAME: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python - <<'EOF'
+          import os, requests
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          if not token or not chat_id:
+              raise SystemExit(0)
+
+          repo = os.environ.get("REPO_NAME", "")
+          run_url = os.environ.get("RUN_URL", "")
+          text = f"⚠️ Aggiorna Cache xG fallito su {repo}\nLog: {run_url}"
+          requests.post(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+              timeout=15,
+          )
+          EOF
