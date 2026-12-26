@@ -1,0 +1,191 @@
+name: Aggiorna Cache xG Settimanale
+
+on:
+  schedule:
+    - cron: "0 6 * * 2" # Ogni martedì alle 06:00 UTC
+  workflow_dispatch: {} # Permette il lancio manuale da GitHub Actions
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-xg-cache
+  cancel-in-progress: false
+
+jobs:
+  update-xg:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Installa dipendenze
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          else
+            pip install pandas requests
+          fi
+
+      - name: Esegui aggiorna_xg.py
+        env:
+          XG_FEED_URL: ${{ secrets.XG_FEED_URL }}
+          XG_API_KEY: ${{ secrets.XG_API_KEY }}
+          XG_SOURCE_CSV: ${{ vars.XG_SOURCE_CSV }}
+        run: |
+          if [ -f aggiorna_xg.py ]; then
+            python aggiorna_xg.py
+          elif [ -f scripts/aggiorna_xg.py ]; then
+            python scripts/aggiorna_xg.py
+          else
+            echo "Errore: aggiorna_xg.py non trovato"
+            exit 1
+          fi
+
+      - name: Normalizza e valida xg_cache_stagione.csv
+        id: validate
+        run: |
+          python - <<'EOF'
+          import os
+          import pandas as pd
+
+          path = "xg_cache_stagione.csv"
+          if not os.path.exists(path) or os.path.getsize(path) == 0:
+              print("xg_cache_stagione.csv assente o vuoto: nessun commit.")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("rows=0\n")
+              raise SystemExit(0)
+
+          df = pd.read_csv(path, sep=None, engine="python", encoding="utf-8-sig")
+          df = df.dropna(axis=1, how="all")
+          df.columns = [str(c).strip() for c in df.columns]
+
+          rename_map = {}
+          for c in df.columns:
+              low = c.lower()
+              if low in ("squadra", "team"):
+                  rename_map[c] = "Squadra"
+              elif low in ("xg_fatti", "xgf", "xg for"):
+                  rename_map[c] = "xG_Fatti"
+              elif low in ("xg_subiti", "xga", "xg against"):
+                  rename_map[c] = "xG_Subiti"
+              elif low in ("aggiornato_il", "updated_at"):
+                  rename_map[c] = "Aggiornato_Il"
+          df = df.rename(columns=rename_map)
+
+          required = {"Squadra", "xG_Fatti", "xG_Subiti"}
+          if not required.issubset(df.columns):
+              raise SystemExit(f"Colonne mancanti in xg_cache_stagione.csv: {list(df.columns)}")
+
+          df["Squadra"] = df["Squadra"].astype(str).str.strip()
+          for col in ("xG_Fatti", "xG_Subiti"):
+              df[col] = pd.to_numeric(
+                  df[col].astype(str).str.replace(",", ".", regex=False),
+                  errors="coerce",
+              )
+
+          df = df[df["Squadra"] != ""].dropna(subset=["xG_Fatti", "xG_Subiti"])
+          df = df.drop_duplicates(subset=["Squadra"], keep="last")
+          df.to_csv(path, index=False)
+          print(f"CSV validato: {len(df)} squadre.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"rows={len(df)}\n")
+          EOF
+
+      - name: Commit e push se ci sono modifiche
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          was_tracked=0
+          if git ls-files --error-unmatch xg_cache_stagione.csv >/dev/null 2>&1; then
+            was_tracked=1
+          fi
+
+          git add xg_cache_stagione.csv
+          if git diff --staged --quiet; then
+            echo "Nessuna modifica a xg_cache_stagione.csv."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            echo "action=none" >> "$GITHUB_OUTPUT"
+          else
+            if [ "$was_tracked" -eq 0 ]; then
+              action="creato"
+            else
+              action="aggiornato"
+            fi
+            git commit -m "chore: aggiorna xg_cache_stagione.csv"
+            git push
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+            echo "action=${action}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Notifica Telegram su file creato/aggiornato
+        if: steps.commit.outputs.updated == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FILE_ACTION: ${{ steps.commit.outputs.action }}
+          ROWS_COUNT: ${{ steps.validate.outputs.rows }}
+          REPO_NAME: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python - <<'EOF'
+          import os, requests
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          if not token or not chat_id:
+              print("Telegram non configurato: salto notifica.")
+              raise SystemExit(0)
+
+          action = os.environ.get("FILE_ACTION", "aggiornato")
+          rows = os.environ.get("ROWS_COUNT", "?")
+          repo = os.environ.get("REPO_NAME", "")
+          run_url = os.environ.get("RUN_URL", "")
+
+          text = (
+              f"📊 Cache xG ({repo})\n"
+              f"File xg_cache_stagione.csv {action} ({rows} squadre).\n"
+              f"Log: {run_url}"
+          )
+          r = requests.post(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+              timeout=15,
+          )
+          r.raise_for_status()
+          EOF
+
+      - name: Notifica Telegram in caso di errore
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REPO_NAME: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python - <<'EOF'
+          import os, requests
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          if not token or not chat_id:
+              raise SystemExit(0)
+
+          repo = os.environ.get("REPO_NAME", "")
+          run_url = os.environ.get("RUN_URL", "")
+          text = f"⚠️ Aggiorna Cache xG fallito su {repo}\nLog: {run_url}"
+          requests.post(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+              timeout=15,
+          )
+          EOF
