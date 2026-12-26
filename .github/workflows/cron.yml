@@ -136,13 +136,15 @@ jobs:
             echo "action=${action}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Notifica Telegram su file creato/aggiornato
-        if: steps.commit.outputs.updated == 'true'
+      - name: Notifica Telegram riepilogo (sempre)
+        if: always()
+        continue-on-error: true
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FILE_ACTION: ${{ steps.commit.outputs.action }}
           ROWS_COUNT: ${{ steps.validate.outputs.rows }}
+          JOB_STATUS: ${{ job.status }}
           REPO_NAME: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -155,46 +157,24 @@ jobs:
               print("Telegram non configurato: salto notifica.")
               raise SystemExit(0)
 
-          action = os.environ.get("FILE_ACTION", "aggiornato")
-          rows = os.environ.get("ROWS_COUNT", "?")
+          job_status = os.environ.get("JOB_STATUS", "unknown")
+          action = (os.environ.get("FILE_ACTION") or "nessuna").strip()
+          rows = (os.environ.get("ROWS_COUNT") or "?").strip()
           repo = os.environ.get("REPO_NAME", "")
           run_url = os.environ.get("RUN_URL", "")
 
-          text = (
-              f"📊 Cache xG ({repo})\n"
-              f"File xg_cache_stagione.csv {action} ({rows} squadre).\n"
-              f"Log: {run_url}"
-          )
+          if job_status != "success":
+              msg = f"⚠️ Cache xG ({repo}) terminata con stato: {job_status}."
+          elif action in ("creato", "aggiornato"):
+              msg = f"📊 Cache xG ({repo}): file {action} ({rows} squadre)."
+          else:
+              msg = f"ℹ️ Cache xG ({repo}): nessuna modifica a xg_cache_stagione.csv ({rows} squadre in cache)."
+
+          text = f"{msg}\nLog: {run_url}"
           r = requests.post(
               f"https://api.telegram.org/bot{token}/sendMessage",
               json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
               timeout=15,
           )
           r.raise_for_status()
-          EOF
-
-      - name: Notifica Telegram in caso di errore
-        if: failure()
-        env:
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          REPO_NAME: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          python - <<'EOF'
-          import os, requests
-
-          token = os.environ.get("TELEGRAM_TOKEN", "").strip()
-          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-          if not token or not chat_id:
-              raise SystemExit(0)
-
-          repo = os.environ.get("REPO_NAME", "")
-          run_url = os.environ.get("RUN_URL", "")
-          text = f"⚠️ Aggiorna Cache xG fallito su {repo}\nLog: {run_url}"
-          requests.post(
-              f"https://api.telegram.org/bot{token}/sendMessage",
-              json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
-              timeout=15,
-          )
           EOF
