@@ -34,35 +34,28 @@ jobs:
             pip install pandas requests
           fi
 
-      - name: Genera proxy xG dal DB calcio
-        run: |
-          if [ -f genera_xg_proxy.py ]; then
-            python genera_xg_proxy.py
-          elif [ -f scripts/genera_xg_proxy.py ]; then
-            python scripts/genera_xg_proxy.py
-          else
-            echo "Errore: genera_xg_proxy.py non trovato"
-            exit 1
-          fi
-
       - name: Aggiorna e normalizza xg_cache_stagione.csv
         env:
           XG_FEED_URL: ${{ secrets.XG_FEED_URL }}
           XG_API_KEY: ${{ secrets.XG_API_KEY }}
-          XG_SOURCE_CSV: xg_cache_stagione.csv
+          XG_SOURCE_CSV: ${{ vars.XG_SOURCE_CSV }}
         run: |
-          if [ -n "$XG_FEED_URL" ]; then
-            if [ -f aggiorna_xg.py ]; then
-              python aggiorna_xg.py --feed-url "$XG_FEED_URL" --replace-all
-            elif [ -f scripts/aggiorna_xg.py ]; then
-              python scripts/aggiorna_xg.py --feed-url "$XG_FEED_URL" --replace-all
-            fi
+          SCRIPT=""
+          if [ -f aggiorna_xg.py ]; then
+            SCRIPT="aggiorna_xg.py"
+          elif [ -f scripts/aggiorna_xg.py ]; then
+            SCRIPT="scripts/aggiorna_xg.py"
           else
-            if [ -f aggiorna_xg.py ]; then
-              python aggiorna_xg.py --source-csv "xg_cache_stagione.csv" --replace-all
-            elif [ -f scripts/aggiorna_xg.py ]; then
-              python scripts/aggiorna_xg.py --source-csv "xg_cache_stagione.csv" --replace-all
-            fi
+            echo "Errore: aggiorna_xg.py non trovato"
+            exit 1
+          fi
+
+          if [ -n "$XG_FEED_URL" ]; then
+            python "$SCRIPT" --feed-url "$XG_FEED_URL" --output xg_cache_stagione.csv --replace-all
+          elif [ -n "$XG_SOURCE_CSV" ] && [ "$XG_SOURCE_CSV" != "xg_cache_stagione.csv" ]; then
+            python "$SCRIPT" --source-csv "$XG_SOURCE_CSV" --output xg_cache_stagione.csv --replace-all
+          else
+            echo "Nessun XG_FEED_URL o XG_SOURCE_CSV esterno impostato: mantengo xg_cache_stagione.csv esistente."
           fi
 
       - name: Normalizza e valida xg_cache_stagione.csv
