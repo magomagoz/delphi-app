@@ -130,7 +130,7 @@ jobs:
       - name: Notifica Telegram su file creato/aggiornato
         if: steps.commit.outputs.updated == 'true'
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FILE_ACTION: ${{ steps.commit.outputs.action }}
           ROWS_COUNT: ${{ steps.validate.outputs.rows }}
@@ -140,7 +140,7 @@ jobs:
           python - <<'EOF'
           import os, requests
 
-          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          token = os.environ.get("TELEGRAM_TOKEN", "").strip()
           chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
           if not token or not chat_id:
               print("Telegram non configurato: salto notifica.")
@@ -167,7 +167,7 @@ jobs:
       - name: Notifica Telegram in caso di errore
         if: failure()
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           REPO_NAME: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -175,7 +175,7 @@ jobs:
           python - <<'EOF'
           import os, requests
 
-          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          token = os.environ.get("TELEGRAM_TOKEN", "").strip()
           chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
           if not token or not chat_id:
               raise SystemExit(0)
