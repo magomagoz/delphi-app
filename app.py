@@ -797,25 +797,37 @@ def genera_pdf_pronostico(d):
     _disegna_box_pdf(pdf, "FIDUCIA", fid_txt, fid_bg, fid_border)
 
     pdf.set_fill_color(240, 240, 240)
+    pdf.set_text_color(0, 0, 0)
     pdf.set_font("Arial", 'B', 9.5)
+    y_hdr = pdf.get_y()
+    pdf.set_xy(10, y_hdr)
     pdf.cell(95, 6, " Dettagli Tecnici", border=1, fill=True)
-    pdf.cell(95, 6, " Analisi Distribuzione Gol", border=1, ln=True, fill=True)
+    pdf.set_xy(105, y_hdr)
+    pdf.cell(95, 6, " Analisi Distribuzione Gol", border=1, fill=True)
+    pdf.set_y(y_hdr + 6)
 
     pdf.set_font("Arial", '', 8.5)
     y_start = pdf.get_y()
     info_tec = f"Arbitro: {pulisci_per_pdf(d.get('arbitro', 'N.D.'))} (Impatto: {d.get('molt_arbitro', 1.0)}x)\nGol Finale (LG): {d['lg']:.2f}"
+    pdf.set_xy(10, y_start)
     pdf.multi_cell(95, 5, info_tec, border=1)
+    y_end_l = pdf.get_y()
 
-    pdf.set_xy(105, y_start)
     tempi_tec = f"Tempo con + gol: {pulisci_per_pdf(d['tempo_top'])}\nCasa: {d['dist_1t_h']}% 1T / {d['dist_2t_h']}% 2T  |  Ospite: {d['dist_1t_a']}% 1T / {d['dist_2t_a']}% 2T"
+    pdf.set_xy(105, y_start)
     pdf.multi_cell(95, 5, tempi_tec, border=1)
-
-    pdf.ln(2.5)
+    y_end_r = pdf.get_y()
+    pdf.set_y(max(y_end_l, y_end_r) + 2.5)
 
     pdf.set_fill_color(240, 240, 240)
+    pdf.set_text_color(0, 0, 0)
     pdf.set_font("Arial", 'B', 9.5)
+    y_fh = pdf.get_y()
+    pdf.set_xy(10, y_fh)
     pdf.cell(95, 6, f" Forma {pulisci_per_pdf(d['casa_nome'])}", border=1, fill=True)
-    pdf.cell(95, 6, f" Forma {pulisci_per_pdf(d['fuori_nome'])}", border=1, ln=True, fill=True)
+    pdf.set_xy(105, y_fh)
+    pdf.cell(95, 6, f" Forma {pulisci_per_pdf(d['fuori_nome'])}", border=1, fill=True)
+    pdf.set_y(y_fh + 6)
 
     pdf.set_font("Arial", '', 8.5)
 
@@ -828,77 +840,188 @@ def genera_pdf_pronostico(d):
     trend_h = converti_forma(d.get('Trend_Casa', ''))
     trend_a = converti_forma(d.get('Trend_Fuori', ''))
 
-    pdf.cell(95, 6, f"Ultime 4: {trend_h}  |  xG: {d.get('xg_casa', 'N/D')}", border=1, align='C')
-    pdf.cell(95, 6, f"Ultime 4: {trend_a}  |  xG: {d.get('xg_fuori', 'N/D')}", border=1, ln=True, align='C')
+    y_fr = pdf.get_y()
+    pdf.set_xy(10, y_fr)
+    pdf.cell(95, 6, f"Ultime 4: {trend_h}  |  xG: {pulisci_per_pdf(d.get('xg_casa', 'N/D'))}", border=1, align='C')
+    pdf.set_xy(105, y_fr)
+    pdf.cell(95, 6, f"Ultime 4: {trend_a}  |  xG: {pulisci_per_pdf(d.get('xg_fuori', 'N/D'))}", border=1, align='C')
+    pdf.set_y(y_fr + 8.5)
 
-    pdf.ln(2.5)
-
+    # PRONOSTICI PRINCIPALI (coordinate esplicite + contrasto garantito)
     pdf.set_font("Arial", 'B', 10.5)
     pdf.set_fill_color(0, 96, 156)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(190, 7, " PRONOSTICI PRINCIPALI", ln=True, fill=True)
+    pdf.set_xy(10, pdf.get_y())
+    pdf.cell(190, 7, " PRONOSTICI PRINCIPALI", border=1, fill=True, ln=True)
 
+    y_p = pdf.get_y()
+    pdf.set_fill_color(255, 255, 255)
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("Arial", 'B', 9.5)
-    pdf.cell(63, 7, f"Finale: {pulisci_per_pdf(d.get('1X2', 'N.D.'))}", border=1, align='C')
-    pdf.cell(64, 7, f"1° Tempo: {pulisci_per_pdf(d.get('1X2 1°T', 'N.D.'))}", border=1, align='C')
-    pdf.cell(63, 7, f"HT/FT: {pulisci_per_pdf(d.get('Esito HT/FT', 'N.D.'))}", border=1, ln=True, align='C')
+    pdf.set_xy(10, y_p)
+    pdf.cell(63, 7.5, f"Finale: {pulisci_per_pdf(d.get('1X2', 'N.D.'))}", border=1, fill=True, align='C')
+    pdf.set_xy(73, y_p)
+    pdf.cell(64, 7.5, f"1° Tempo: {pulisci_per_pdf(d.get('1X2 1°T', 'N.D.'))}", border=1, fill=True, align='C')
+    pdf.set_xy(137, y_p)
+    pdf.cell(63, 7.5, f"HT/FT: {pulisci_per_pdf(d.get('Esito HT/FT', 'N.D.'))}", border=1, fill=True, align='C')
+    pdf.set_y(y_p + 10.0)
 
-    pdf.ln(2.5)
-
+    # UNDER/OVER E GOL/NOGOL (coordinate esplicite + contrasto garantito)
     pdf.set_font("Arial", 'B', 10)
     pdf.set_fill_color(0, 96, 156)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(190, 7, " UNDER/OVER E GOL/NOGOL", ln=True, fill=True)
+    pdf.set_xy(10, pdf.get_y())
+    pdf.cell(190, 7, " UNDER/OVER E GOL/NOGOL", border=1, fill=True, ln=True)
 
-    pdf.set_text_color(0, 0, 0)
-    pdf.set_font("Arial", 'B', 9.5)
+    y_u = pdf.get_y()
     p_over = 1 - d['pu']
     p_nogol = 1 - d['pg']
     esito_uo = "UNDER 2.5" if d['pu'] >= p_over else "OVER 2.5"
     esito_gng = "GOL" if d['pg'] >= p_nogol else "NO GOL"
-    pdf.cell(95, 7, esito_uo, border=1, align='C')
-    pdf.cell(95, 7, esito_gng, border=1, ln=True, align='C')
+    pdf.set_fill_color(255, 255, 255)
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_font("Arial", 'B', 9.5)
+    pdf.set_xy(10, y_u)
+    pdf.cell(95, 7.5, esito_uo, border=1, fill=True, align='C')
+    pdf.set_xy(105, y_u)
+    pdf.cell(95, 7.5, esito_gng, border=1, fill=True, align='C')
+    pdf.set_y(y_u + 10.0)
 
-    pdf.ln(2.5)
-
+    # SOMMA GOL
     pdf.set_font("Arial", 'B', 10)
     pdf.set_fill_color(0, 96, 156)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(190, 7, " SOMMA GOL", ln=True, fill=True)
+    pdf.set_xy(10, pdf.get_y())
+    pdf.cell(190, 7, " SOMMA GOL", border=1, fill=True, ln=True)
 
+    pdf.set_fill_color(255, 255, 255)
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("Arial", '', 8.5)
-    pdf.cell(190, 5.5, f"SOMMA GOL FINALE: {pulisci_per_pdf(d.get('SGF', 'N.D.'))}", border=1, ln=True)
-    pdf.cell(190, 5.5, f"SOMMA GOL CASA: {pulisci_per_pdf(d.get('SGC', 'N.D.'))}", border=1, ln=True)
-    pdf.cell(190, 5.5, f"SOMMA GOL OSPITE: {pulisci_per_pdf(d.get('SGO', 'N.D.'))}", border=1, ln=True)
-
+    pdf.cell(190, 5.5, f"SOMMA GOL FINALE: {pulisci_per_pdf(d.get('SGF', 'N.D.'))}", border=1, fill=True, ln=True)
+    pdf.cell(190, 5.5, f"SOMMA GOL CASA: {pulisci_per_pdf(d.get('SGC', 'N.D.'))}", border=1, fill=True, ln=True)
+    pdf.cell(190, 5.5, f"SOMMA GOL OSPITE: {pulisci_per_pdf(d.get('SGO', 'N.D.'))}", border=1, fill=True, ln=True)
     pdf.ln(2.5)
 
+    # RISULTATI ESATTI
     pdf.set_font("Arial", 'B', 10)
     pdf.set_fill_color(0, 96, 156)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(190, 7, " RISULTATI ESATTI", ln=True, fill=True)
+    pdf.set_xy(10, pdf.get_y())
+    pdf.cell(190, 7, " RISULTATI ESATTI", border=1, fill=True, ln=True)
 
+    pdf.set_fill_color(255, 255, 255)
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("Arial", '', 8.5)
-    pdf.multi_cell(190, 5, f"TOP 6 RE FINALI: {pulisci_per_pdf(d.get('Top 6 RE Finali', 'N.D.'))}", border=1)
-    pdf.cell(190, 5.5, f"TOP 3 RE 1°T: {pulisci_per_pdf(d.get('Top 3 RE 1°T', 'N.D.'))}", border=1, ln=True)
-
+    pdf.multi_cell(190, 5, f"TOP 6 RE FINALI: {pulisci_per_pdf(d.get('Top 6 RE Finali', 'N.D.'))}", border=1, fill=True)
+    pdf.cell(190, 5.5, f"TOP 3 RE 1°T: {pulisci_per_pdf(d.get('Top 3 RE 1°T', 'N.D.'))}", border=1, fill=True, ln=True)
     pdf.ln(2.5)
 
+    # MPG & MUG
     pdf.set_font("Arial", 'B', 10)
     pdf.set_fill_color(0, 96, 156)
     pdf.set_text_color(255, 255, 255)
-    pdf.cell(190, 7, " MINUTO PRIMO GOL (MPG) E ULTIMO GOL (MUG)", ln=True, fill=True)
+    pdf.set_xy(10, pdf.get_y())
+    pdf.cell(190, 7, " MINUTO PRIMO GOL (MPG) E ULTIMO GOL (MUG)", border=1, fill=True, ln=True)
 
+    pdf.set_fill_color(255, 255, 255)
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("Arial", '', 8.5)
-    pdf.cell(190, 5.5, f"TOP 2 FASCE MPG (Primo Gol): {pulisci_per_pdf(d.get('mpg_top2', d.get('mpg_top3', 'N.D.')))}", border=1, ln=True)
-    pdf.cell(190, 5.5, f"TOP 2 FASCE MUG (Ultimo Gol): {pulisci_per_pdf(d.get('mug_top2', d.get('mug_top3', 'N.D.')))}", border=1, ln=True)
-    pdf.cell(190, 5.5, f"Fonte: {pulisci_per_pdf(d.get('fonte_minuti', 'N.D.'))} | Media MPG: {pulisci_per_pdf(d.get('media_mpg_str', 'N.D.'))} | Media MUG: {pulisci_per_pdf(d.get('media_mug_str', 'N.D.'))}", border=1, ln=True)
+    pdf.cell(190, 5.5, f"TOP 2 FASCE MPG (Primo Gol): {pulisci_per_pdf(d.get('mpg_top2', d.get('mpg_top3', 'N.D.')))}", border=1, fill=True, ln=True)
+    pdf.cell(190, 5.5, f"TOP 2 FASCE MUG (Ultimo Gol): {pulisci_per_pdf(d.get('mug_top2', d.get('mug_top3', 'N.D.')))}", border=1, fill=True, ln=True)
+    pdf.cell(190, 5.5, f"Fonte: {pulisci_per_pdf(d.get('fonte_minuti', 'N.D.'))} | Media MPG: {pulisci_per_pdf(d.get('media_mpg_str', 'N.D.'))} | Media MUG: {pulisci_per_pdf(d.get('media_mug_str', 'N.D.'))}", border=1, fill=True, ln=True)
 
     return pdf.output(dest='S').encode('latin-1', errors='replace')
+
+
+def genera_pdf_statistiche_singola_pagina(titolo_report, sottotitolo, blocchi):
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=False)
+    pdf.add_page()
+
+    pdf.set_fill_color(0, 96, 156)
+    pdf.rect(0, 0, 210, 21, "F")
+    pdf.set_xy(8, 3.5)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Arial", "B", 12.5)
+    pdf.cell(0, 7, pulisci_per_pdf(f"DELPHI PREDICTOR PRO - {titolo_report}"), ln=True, align="C")
+    pdf.set_font("Arial", "", 8.2)
+    pdf.cell(0, 5, pulisci_per_pdf(f"{sottotitolo}  |  Generato: {now_roma_str('%d/%m/%Y %H:%M')}"), ln=True, align="C")
+
+    y = 23.5
+    margin_x = 6
+    larg_tot = 210 - 2 * margin_x
+
+    n_blocchi = max(1, len(blocchi))
+    gap_blocco = 2.0 if n_blocchi > 1 else 3.5
+    h_disponibile = 297 - y - 5 - gap_blocco * (n_blocchi - 1)
+    h_blocco = h_disponibile / n_blocchi
+
+    n_righe_grid = math.ceil(len(MERCATI_STATISTICHE) / 3)
+
+    for etichetta, df_sub in blocchi:
+        stats, n_match = _calcola_stats_mercati(df_sub)
+
+        pdf.set_fill_color(24, 34, 48)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("Arial", "B", 8.2)
+        pdf.set_xy(margin_x, y)
+        pdf.cell(larg_tot, 5.0, pulisci_per_pdf(f"  {etichetta}  ({n_match} match)"), fill=True, ln=True)
+
+        y_grid = y + 5.7
+        h_grid_area = max(30.0, h_blocco - 6.3)
+        cell_h = h_grid_area / n_righe_grid
+        cell_w = larg_tot / 3.0
+
+        keys = list(stats.keys())
+        for idx, market in enumerate(keys):
+            r = idx // 3
+            c = idx % 3
+            x = margin_x + c * cell_w
+            yy = y_grid + r * cell_h
+
+            v_ok, v_tot = stats[market]
+            wr = (v_ok / v_tot) if v_tot > 0 else 0.0
+            is_gold = v_tot > 0 and wr >= 0.75
+
+            if is_gold:
+                pdf.set_fill_color(255, 248, 214)
+                pdf.set_draw_color(212, 175, 55)
+            else:
+                pdf.set_fill_color(248, 250, 252)
+                pdf.set_draw_color(203, 213, 225)
+
+            box_x = x + 0.5
+            box_y = yy + 0.4
+            box_w = cell_w - 1.0
+            box_h = max(6.5, cell_h - 0.9)
+            pdf.rect(box_x, box_y, box_w, box_h, "DF")
+
+            pdf.set_text_color(15, 23, 42)
+            pdf.set_font("Arial", "B", 6.8)
+            label_txt = f"{market} [GOLD]" if is_gold else market
+            pdf.set_xy(box_x + 1.4, box_y + 0.6)
+            pdf.cell(box_w - 2.8, 3.0, pulisci_per_pdf(label_txt))
+
+            pdf.set_font("Arial", "B", 7.3)
+            val_txt = f"{wr:.1%} ({v_ok}/{v_tot})" if v_tot > 0 else "N/D"
+            pdf.set_xy(box_x + 1.4, box_y + 3.7)
+            pdf.cell(box_w - 2.8, 3.2, pulisci_per_pdf(val_txt))
+
+            bar_x = box_x + 1.4
+            bar_y = min(box_y + box_h - 2.3, box_y + 7.2)
+            bar_w = box_w - 2.8
+            bar_h = 1.6
+            if bar_y + bar_h <= box_y + box_h - 0.5:
+                pdf.set_fill_color(226, 232, 240)
+                pdf.rect(bar_x, bar_y, bar_w, bar_h, "F")
+                if v_tot > 0:
+                    fill_w = max(0.5, bar_w * min(1.0, wr))
+                    pdf.set_fill_color(234, 179, 8) if is_gold else pdf.set_fill_color(59, 130, 246)
+                    pdf.rect(bar_x, bar_y, fill_w, bar_h, "F")
+
+        y += h_blocco + gap_blocco
+
+    return pdf.output(dest="S").encode("latin-1", errors="replace")
 
 
 def check_1x2(pred, home, away):
