@@ -2395,9 +2395,11 @@ with tab1:
 
             col_logo_casa, col_logo_fuori, col_vuota = st.columns([1, 1, 3])
             with col_logo_casa:
-                st.image(d['logo_casa'], width = 120)
+                if d.get('logo_casa'):
+                    st.image(d['logo_casa'], width=120)
             with col_logo_fuori:
-                st.image(d['logo_fuori'], width = 120)
+                if d.get('logo_fuori'):
+                    st.image(d['logo_fuori'], width=120)
 
             st.header(f"🏟️ **{d['Partita']}**")
             st.subheader(f"🏆 Lega: {d.get('League', 'N.D.')}")
@@ -2791,6 +2793,11 @@ with tab4:
         mtime_str = datetime.fromtimestamp(os.path.getmtime(FILE_DB_XG)).strftime("%d/%m/%Y %H:%M")
         df_xg_view = _normalizza_df_xg(pd.read_csv(FILE_DB_XG, sep=None, engine="python", encoding="utf-8-sig"))
         st.success(f"📁 `{FILE_DB_XG}` attiva: **{len(df_xg_view)}** squadre — ultimo aggiornamento: **{mtime_str}**.")
+        if st.button("🗑️ Rimuovi Cache xG (torna ai gol reali)", use_container_width=True):
+            os.remove(FILE_DB_XG)
+            st.session_state["xg_mem_cache"] = {}
+            st.success("✅ Cache xG rimossa: ora Delphi usa solo i gol reali.")
+            st.rerun()
     else:
         st.info("ℹ️ Nessun file `xg_cache_stagione.csv` presente: al prossimo **Aggiorna tutti i Dati** verrà generato in automatico.")
 
