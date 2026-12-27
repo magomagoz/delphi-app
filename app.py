@@ -1214,7 +1214,7 @@ def genera_pronostici_massivi(giorni_anticipo=7):
     for i, row in match_da_fare.reset_index().iterrows():
         try:
             res = esegui_analisi(row['HomeTeam'], match_id_target=row['ID'])
-            if res and str(res.get('Match_ID')) == str(row['ID']):
+            if res and normalizza_match_id(res.get('Match_ID')) == normalizza_match_id(row['ID']):
                 dati_puliti = res.copy()
                 campi_da_pulire = ["SGF", "SGC", "SGO", "Top 6 RE Finali", "Top 3 RE 1°T", "Top 3 HT/FT", "MPG Top 2", "MUG Top 2"]
 
