@@ -2011,10 +2011,10 @@ def estrai_top_10_europa(giorni_anticipo=5, top_n=15):
         xg_fatti_h, xg_subiti_h = ottieni_xg_understat(casa, usa_remoto=False)
         xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori, usa_remoto=False)
         if xg_fatti_h is not None and xg_fatti_a is not None:
-            att_h = (att_h * 0.4) + (xg_fatti_h * 0.6)
-            dif_h = (dif_h * 0.4) + (xg_subiti_h * 0.6)
-            att_a = (att_a * 0.4) + (xg_fatti_a * 0.6)
-            dif_a = (dif_a * 0.4) + (xg_subiti_a * 0.6)
+            att_h = (att_h * 0.70) + (xg_fatti_h * 0.30)
+            dif_h = (dif_h * 0.70) + (xg_subiti_h * 0.30)
+            att_a = (att_a * 0.70) + (xg_fatti_a * 0.30)
+            dif_a = (dif_a * 0.70) + (xg_subiti_a * 0.30)
 
         _, molt_h = calcola_trend_forma(giocate, casa)
         _, molt_a = calcola_trend_forma(giocate, fuori)
@@ -2181,10 +2181,10 @@ def scansiona_segnali_gold(giorni_anticipo=3):
         xg_fatti_h, xg_subiti_h = ottieni_xg_understat(casa, usa_remoto=False)
         xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori, usa_remoto=False)
         if xg_fatti_h is not None and xg_fatti_a is not None:
-            att_h = (att_h * 0.4) + (xg_fatti_h * 0.6)
-            dif_h = (dif_h * 0.4) + (xg_subiti_h * 0.6)
-            att_a = (att_a * 0.4) + (xg_fatti_a * 0.6)
-            dif_a = (dif_a * 0.4) + (xg_subiti_a * 0.6)
+            att_h = (att_h * 0.70) + (xg_fatti_h * 0.30)
+            dif_h = (dif_h * 0.70) + (xg_subiti_h * 0.30)
+            att_a = (att_a * 0.70) + (xg_fatti_a * 0.30)
+            dif_a = (dif_a * 0.70) + (xg_subiti_a * 0.30)
 
         trend_h, molt_h = calcola_trend_forma(giocate, casa)
         trend_a, molt_a = calcola_trend_forma(giocate, fuori)
