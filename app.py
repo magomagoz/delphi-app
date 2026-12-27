@@ -226,8 +226,8 @@ def _calcola_xg_proxy_da_db_calcio(file_db_calcio):
             continue
         gf_vals = [float(r["FTHG"]) if r["HomeTeam"] == sq else float(r["FTAG"]) for _, r in sub.iterrows()]
         ga_vals = [float(r["FTAG"]) if r["HomeTeam"] == sq else float(r["FTHG"]) for _, r in sub.iterrows()]
-        xg_f = applica_filtro_gaussiano(gf_vals, sigma=4.0) * 15.0
-        xg_s = applica_filtro_gaussiano(ga_vals, sigma=4.0) * 15.0
+        xg_f = applica_filtro_gaussiano(gf_vals, sigma=4.0)
+        xg_s = applica_filtro_gaussiano(ga_vals, sigma=4.0)
         righe.append({
             "Squadra": sq,
             "xG_Fatti": round(float(xg_f), 3),
@@ -1876,8 +1876,12 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     )
 
     def formatta_somma_con_quote(diz, limite, top_n):
-        items = sorted(diz.items(), key=lambda x: x[1], reverse=True)[:top_n]
-        return ", ".join([f"{str(k) if k < limite else '>'+str(limite-1)} (Q: {stima_quota(v):.2f})" for k, v in items])
+        aggregato = {}
+        for k, v in diz.items():
+            label = str(k) if k < limite else f">{limite-1}"
+            aggregato[label] = aggregato.get(label, 0.0) + v
+        items = sorted(aggregato.items(), key=lambda x: x[1], reverse=True)[:top_n]
+        return ", ".join([f"{lbl} (Q: {stima_quota(prob):.2f})" for lbl, prob in items])
 
     def formatta_re_con_quote(lista, top_n):
         items = sorted(lista, key=lambda x: x['p'], reverse=True)[:top_n]
