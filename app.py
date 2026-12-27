@@ -226,12 +226,24 @@ def _calcola_xg_proxy_da_db_calcio(file_db_calcio):
             continue
         gf_vals = [float(r["FTHG"]) if r["HomeTeam"] == sq else float(r["FTAG"]) for _, r in sub.iterrows()]
         ga_vals = [float(r["FTAG"]) if r["HomeTeam"] == sq else float(r["FTHG"]) for _, r in sub.iterrows()]
-        xg_f = applica_filtro_gaussiano(gf_vals, sigma=4.0)
-        xg_s = applica_filtro_gaussiano(ga_vals, sigma=4.0)
+
+        raw_xg_f = applica_filtro_gaussiano(gf_vals, sigma=6.5)
+        raw_xg_s = applica_filtro_gaussiano(ga_vals, sigma=6.5)
+
+        # Regressione leggera verso la media campionato (1.35 gol/squadra)
+        media_ref = 1.35
+        peso_media = 0.25 if len(sub) >= 10 else 0.40
+        xg_f = (raw_xg_f * (1 - peso_media)) + (media_ref * peso_media)
+        xg_s = (raw_xg_s * (1 - peso_media)) + (media_ref * peso_media)
+
+        # Clamp anti-outlier
+        xg_f = max(0.60, min(2.40, float(xg_f)))
+        xg_s = max(0.60, min(2.40, float(xg_s)))
+
         righe.append({
             "Squadra": sq,
-            "xG_Fatti": round(float(xg_f), 3),
-            "xG_Subiti": round(float(xg_s), 3),
+            "xG_Fatti": round(xg_f, 3),
+            "xG_Subiti": round(xg_s, 3),
             "Aggiornato_Il": now_str,
         })
 
@@ -1725,10 +1737,10 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori, usa_remoto=False)
 
     if xg_fatti_h is not None and xg_fatti_a is not None:
-        att_h = (att_h * 0.4) + (xg_fatti_h * 0.6)
-        dif_h = (dif_h * 0.4) + (xg_subiti_h * 0.6)
-        att_a = (att_a * 0.4) + (xg_fatti_a * 0.6)
-        dif_a = (dif_a * 0.4) + (xg_subiti_a * 0.6)
+        att_h = (att_h * 0.70) + (xg_fatti_h * 0.30)
+        dif_h = (dif_h * 0.70) + (xg_subiti_h * 0.30)
+        att_a = (att_a * 0.70) + (xg_fatti_a * 0.30)
+        dif_a = (dif_a * 0.70) + (xg_subiti_a * 0.30)
 
     xg_str_h = f"{xg_fatti_h:.2f} fatti / {xg_subiti_h:.2f} subiti (xG Cache)" if xg_fatti_h is not None else "N/D (Usa gol reali)"
     xg_str_a = f"{xg_fatti_a:.2f} fatti / {xg_subiti_a:.2f} subiti (xG Cache)" if xg_fatti_a is not None else "N/D (Usa gol reali)"
