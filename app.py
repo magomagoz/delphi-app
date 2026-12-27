@@ -939,21 +939,21 @@ def genera_pdf_statistiche_singola_pagina(titolo_report, sottotitolo, blocchi):
     pdf.add_page()
 
     pdf.set_fill_color(0, 96, 156)
-    pdf.rect(0, 0, 210, 21, "F")
-    pdf.set_xy(8, 3.5)
+    pdf.rect(0, 0, 210, 19.5, "F")
+    pdf.set_xy(8, 3.0)
     pdf.set_text_color(255, 255, 255)
-    pdf.set_font("Arial", "B", 12.5)
-    pdf.cell(0, 7, pulisci_per_pdf(f"DELPHI PREDICTOR PRO - {titolo_report}"), ln=True, align="C")
-    pdf.set_font("Arial", "", 8.2)
-    pdf.cell(0, 5, pulisci_per_pdf(f"{sottotitolo}  |  Generato: {now_roma_str('%d/%m/%Y %H:%M')}"), ln=True, align="C")
+    pdf.set_font("Arial", "B", 12.0)
+    pdf.cell(0, 6.5, pulisci_per_pdf(f"DELPHI PREDICTOR PRO - {titolo_report}"), ln=True, align="C")
+    pdf.set_font("Arial", "", 8.0)
+    pdf.cell(0, 4.5, pulisci_per_pdf(f"{sottotitolo}  |  Generato: {now_roma_str('%d/%m/%Y %H:%M')}"), ln=True, align="C")
 
-    y = 23.5
-    margin_x = 6
+    y = 21.5
+    margin_x = 5.5
     larg_tot = 210 - 2 * margin_x
 
     n_blocchi = max(1, len(blocchi))
-    gap_blocco = 2.0 if n_blocchi > 1 else 3.5
-    h_disponibile = 297 - y - 5 - gap_blocco * (n_blocchi - 1)
+    gap_blocco = 1.6 if n_blocchi > 1 else 3.0
+    h_disponibile = 297 - y - 4.5 - gap_blocco * (n_blocchi - 1)
     h_blocco = h_disponibile / n_blocchi
 
     n_righe_grid = math.ceil(len(MERCATI_STATISTICHE) / 3)
@@ -963,12 +963,12 @@ def genera_pdf_statistiche_singola_pagina(titolo_report, sottotitolo, blocchi):
 
         pdf.set_fill_color(24, 34, 48)
         pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Arial", "B", 8.2)
+        pdf.set_font("Arial", "B", 8.0)
         pdf.set_xy(margin_x, y)
-        pdf.cell(larg_tot, 5.0, pulisci_per_pdf(f"  {etichetta}  ({n_match} match)"), fill=True, ln=True)
+        pdf.cell(larg_tot, 4.8, pulisci_per_pdf(f"  {etichetta}  ({n_match} match)"), fill=True, ln=True)
 
-        y_grid = y + 5.7
-        h_grid_area = max(30.0, h_blocco - 6.3)
+        y_grid = y + 5.4
+        h_grid_area = max(32.0, h_blocco - 5.9)
         cell_h = h_grid_area / n_righe_grid
         cell_w = larg_tot / 3.0
 
@@ -990,28 +990,28 @@ def genera_pdf_statistiche_singola_pagina(titolo_report, sottotitolo, blocchi):
                 pdf.set_fill_color(248, 250, 252)
                 pdf.set_draw_color(203, 213, 225)
 
-            box_x = x + 0.5
-            box_y = yy + 0.4
-            box_w = cell_w - 1.0
-            box_h = max(6.5, cell_h - 0.9)
+            box_x = x + 0.4
+            box_y = yy + 0.35
+            box_w = cell_w - 0.8
+            box_h = max(7.2, cell_h - 0.8)
             pdf.rect(box_x, box_y, box_w, box_h, "DF")
 
             pdf.set_text_color(15, 23, 42)
-            pdf.set_font("Arial", "B", 6.8)
+            pdf.set_font("Arial", "B", 6.3)
             label_txt = f"{market} [GOLD]" if is_gold else market
-            pdf.set_xy(box_x + 1.4, box_y + 0.6)
-            pdf.cell(box_w - 2.8, 3.0, pulisci_per_pdf(label_txt))
+            pdf.set_xy(box_x + 1.3, box_y + 0.55)
+            pdf.cell(box_w - 2.6, 2.8, pulisci_per_pdf(label_txt), ln=0)
 
-            pdf.set_font("Arial", "B", 7.3)
+            pdf.set_font("Arial", "B", 6.8)
             val_txt = f"{wr:.1%} ({v_ok}/{v_tot})" if v_tot > 0 else "N/D"
-            pdf.set_xy(box_x + 1.4, box_y + 3.7)
-            pdf.cell(box_w - 2.8, 3.2, pulisci_per_pdf(val_txt))
+            pdf.set_xy(box_x + 1.3, box_y + 3.45)
+            pdf.cell(box_w - 2.6, 3.0, pulisci_per_pdf(val_txt), ln=0)
 
-            bar_x = box_x + 1.4
-            bar_y = min(box_y + box_h - 2.3, box_y + 7.2)
-            bar_w = box_w - 2.8
-            bar_h = 1.6
-            if bar_y + bar_h <= box_y + box_h - 0.5:
+            bar_x = box_x + 1.3
+            bar_y = min(box_y + box_h - 2.2, box_y + 6.75)
+            bar_w = box_w - 2.6
+            bar_h = 1.5
+            if bar_y + bar_h <= box_y + box_h - 0.45:
                 pdf.set_fill_color(226, 232, 240)
                 pdf.rect(bar_x, bar_y, bar_w, bar_h, "F")
                 if v_tot > 0:
