@@ -11,6 +11,15 @@ from fpdf import FPDF
 from scipy.stats import pearsonr
 import json
 
+def now_roma_str(fmt="%Y-%m-%d %H:%M"):
+    return datetime.now(pytz.timezone("Europe/Rome")).strftime(fmt)
+
+
+def format_mtime_roma(file_path, fmt="%d/%m/%Y %H:%M"):
+    ts = os.path.getmtime(file_path)
+    dt_roma = datetime.fromtimestamp(ts, tz=pytz.UTC).astimezone(pytz.timezone("Europe/Rome"))
+    return dt_roma.strftime(fmt)
+    
 MAPPA_UNDERSTAT = {
     # --- SERIE A ---
     'Milan': 'AC_Milan', 'Inter': 'Inter', 'Roma': 'Roma',
@@ -178,7 +187,7 @@ def _normalizza_df_xg(df_xg):
 
     df_norm = df_norm[df_norm["Squadra"] != ""].dropna(subset=["xG_Fatti", "xG_Subiti"])
     if "Aggiornato_Il" not in df_norm.columns:
-        df_norm["Aggiornato_Il"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+        df_norm["Aggiornato_Il"] = now_roma_str().strftime("%Y-%m-%d %H:%M")
 
     df_norm["_key"] = df_norm["Squadra"].apply(_normalizza_chiave_squadra)
     df_norm = df_norm[df_norm["_key"] != ""].drop_duplicates(subset=["_key"], keep="last")
@@ -217,7 +226,7 @@ def _calcola_xg_proxy_da_db_calcio(file_db_calcio):
         return pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
 
     squadre = sorted(set(giocate["HomeTeam"].dropna()).union(set(giocate["AwayTeam"].dropna())))
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    now_str = now_roma_str().strftime("%Y-%m-%d %H:%M")
     righe = []
 
     for sq in squadre:
@@ -354,7 +363,7 @@ def _salva_xg_in_cache_csv(nome_squadra, xg_fatti, xg_subiti):
             "Squadra": nome_squadra,
             "xG_Fatti": round(float(xg_fatti), 3),
             "xG_Subiti": round(float(xg_subiti), 3),
-            "Aggiornato_Il": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "Aggiornato_Il": now_roma_str().strftime("%Y-%m-%d %H:%M"),
         }])
         df_new = pd.concat([df_old, nuova], ignore_index=True)
         df_new.to_csv(FILE_DB_XG, index=False)
@@ -970,7 +979,7 @@ def crea_backup_automatico():
     if os.path.exists(FILE_DB_PRONOSTICI):
         if os.path.getsize(FILE_DB_PRONOSTICI) < 50:
             return
-        data_oggi = datetime.now().strftime("%Y-%m-%d")
+        data_oggi = now_roma_str().strftime("%Y-%m-%d")
         nome_backup = f"backups/pronostici_backup_{data_oggi}.csv"
 
         if not os.path.exists(nome_backup):
