@@ -814,10 +814,9 @@ def genera_pdf_pronostico(d):
 
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("Arial", 'B', 9.5)
-
     pdf.cell(63, 7, f"Finale: {pulisci_per_pdf(d.get('1X2', 'N.D.'))}", border=1, align='C')
-    pdf.cell(63, 7, f"1° Tempo: {pulisci_per_pdf(d.get('1X2 1°T', 'N.D.'))}", border=1, align='C')
-    pdf.cell(64, 7, f"HT/FT: {pulisci_per_pdf(d.get('Esito HT/FT', 'N.D.'))}", border=1, ln=True, align='C')
+    pdf.cell(64, 7, f"1° Tempo: {pulisci_per_pdf(d.get('1X2 1°T', 'N.D.'))}", border=1, align='C')
+    pdf.cell(63, 7, f"HT/FT: {pulisci_per_pdf(d.get('Esito HT/FT', 'N.D.'))}", border=1, ln=True, align='C')
 
     pdf.ln(2.5)
 
