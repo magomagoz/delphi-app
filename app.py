@@ -2765,10 +2765,11 @@ with tab4:
     st.info(f"⏰  Aggiorna Serie A, Premier League, Championship, Liga, Bundesliga, Ligue 1, Primeira Liga, Eredivisie, Brasileirao Betano, UEFA CL e FIFA WC")
 
     if st.button("🌐 Aggiorna tutti i Dati"):
-        with st.spinner("Aggiornamento database calcio e storico minuti gol in corso..."):
+        with st.spinner("Aggiornamento database calcio, cache xG e storico minuti gol in corso..."):
             aggiorna_database_calcio()
-            aggiorna_database_minuti_gol(stagione="2026", forza_aggiornamento=True, mostra_anteprima=True)
-
+            aggiorna_database_xg()
+            aggiorna_database_minuti_gol(stagione="2026", forza_aggiornamento=True, mostra_anteprima=True)    
+    
     st.markdown("---")
 
     st.subheader("🤖 Autopilota: Generazione Massiva")
