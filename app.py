@@ -2800,11 +2800,3 @@ with tab4:
             st.rerun()
     else:
         st.info("ℹ️ Nessun file `xg_cache_stagione.csv` presente: al prossimo **Aggiorna tutti i Dati** verrà generato in automatico.")
-
-    if os.path.exists(FILE_DB_XG):
-        st.info(f"📁 Cache xG attiva: `{FILE_DB_XG}`")
-        if st.button("🗑️ Rimuovi Cache xG (torna ai gol reali)", use_container_width=True):
-            os.remove(FILE_DB_XG)
-            st.session_state["xg_mem_cache"] = {}
-            st.success("✅ Cache xG rimossa: ora Delphi usa solo i gol reali.")
-            st.rerun()
