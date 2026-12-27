@@ -133,6 +133,166 @@ FASCE_2T = {"46-60'", "61-75'", "76-90'"}
 FILE_DB_XG = "xg_cache_stagione.csv"
 XG_REQUEST_TIMEOUT = 4.0
 
+def _get_xg_config():
+    feed_url = os.environ.get("XG_FEED_URL", "").strip()
+    api_key = os.environ.get("XG_API_KEY", "").strip()
+    try:
+        if not feed_url and "XG_FEED_URL" in st.secrets:
+            feed_url = str(st.secrets["XG_FEED_URL"]).strip()
+        if not api_key and "XG_API_KEY" in st.secrets:
+            api_key = str(st.secrets["XG_API_KEY"]).strip()
+    except Exception:
+        pass
+    return feed_url, api_key
+
+
+def _normalizza_df_xg(df_xg):
+    if df_xg is None or df_xg.empty:
+        return pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
+
+    df_norm = df_xg.copy().dropna(axis=1, how="all")
+    df_norm.columns = [str(c).strip() for c in df_norm.columns]
+
+    rename_map = {}
+    for c in df_norm.columns:
+        low = c.lower()
+        if low in ("squadra", "team", "club"):
+            rename_map[c] = "Squadra"
+        elif low in ("xg_fatti", "xgf", "xg for", "xg_for"):
+            rename_map[c] = "xG_Fatti"
+        elif low in ("xg_subiti", "xga", "xg against", "xg_against"):
+            rename_map[c] = "xG_Subiti"
+        elif low in ("aggiornato_il", "updated_at"):
+            rename_map[c] = "Aggiornato_Il"
+    df_norm = df_norm.rename(columns=rename_map)
+
+    if not {"Squadra", "xG_Fatti", "xG_Subiti"}.issubset(df_norm.columns):
+        return pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
+
+    df_norm["Squadra"] = df_norm["Squadra"].astype(str).str.strip()
+    for col in ("xG_Fatti", "xG_Subiti"):
+        df_norm[col] = pd.to_numeric(
+            df_norm[col].astype(str).str.replace(",", ".", regex=False),
+            errors="coerce",
+        )
+
+    df_norm = df_norm[df_norm["Squadra"] != ""].dropna(subset=["xG_Fatti", "xG_Subiti"])
+    if "Aggiornato_Il" not in df_norm.columns:
+        df_norm["Aggiornato_Il"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    df_norm["_key"] = df_norm["Squadra"].apply(_normalizza_chiave_squadra)
+    df_norm = df_norm[df_norm["_key"] != ""].drop_duplicates(subset=["_key"], keep="last")
+    return df_norm[["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"]]
+
+
+def _scarica_xg_da_feed_remoto(feed_url, api_key=""):
+    headers = {"User-Agent": "DelphiPredictorPro/1.0"}
+    if api_key:
+        headers["X-API-Key"] = api_key
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    resp = requests.get(feed_url, headers=headers, timeout=8.0)
+    resp.raise_for_status()
+
+    content_type = resp.headers.get("Content-Type", "").lower()
+    text = resp.text.strip()
+    if "json" in content_type or text.startswith("[") or text.startswith("{"):
+        payload = resp.json()
+        records = payload.get("data", payload) if isinstance(payload, dict) else payload
+        df_raw = pd.DataFrame(records)
+    else:
+        from io import StringIO
+        df_raw = pd.read_csv(StringIO(text), sep=None, engine="python", encoding="utf-8-sig")
+
+    return _normalizza_df_xg(df_raw)
+
+
+def _calcola_xg_proxy_da_db_calcio(file_db_calcio):
+    if not os.path.exists(file_db_calcio):
+        return pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
+
+    df_c = pd.read_csv(file_db_calcio)
+    giocate = df_c[df_c["Status"] == "FINISHED"].copy()
+    if giocate.empty:
+        return pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
+
+    squadre = sorted(set(giocate["HomeTeam"].dropna()).union(set(giocate["AwayTeam"].dropna())))
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    righe = []
+
+    for sq in squadre:
+        sub = giocate[(giocate["HomeTeam"] == sq) | (giocate["AwayTeam"] == sq)].tail(15)
+        if sub.empty:
+            continue
+        gf_vals = [float(r["FTHG"]) if r["HomeTeam"] == sq else float(r["FTAG"]) for _, r in sub.iterrows()]
+        ga_vals = [float(r["FTAG"]) if r["HomeTeam"] == sq else float(r["FTHG"]) for _, r in sub.iterrows()]
+        xg_f = applica_filtro_gaussiano(gf_vals, sigma=4.0) * 15.0
+        xg_s = applica_filtro_gaussiano(ga_vals, sigma=4.0) * 15.0
+        righe.append({
+            "Squadra": sq,
+            "xG_Fatti": round(float(xg_f), 3),
+            "xG_Subiti": round(float(xg_s), 3),
+            "Aggiornato_Il": now_str,
+        })
+
+    return _normalizza_df_xg(pd.DataFrame(righe))
+
+
+def aggiorna_database_xg():
+    """Aggiorna xg_cache_stagione.csv da XG_FEED_URL (se configurato) o in merge col DB Calcio."""
+    feed_url, api_key = _get_xg_config()
+    df_esistente = pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
+    if os.path.exists(FILE_DB_XG):
+        try:
+            df_esistente = _normalizza_df_xg(
+                pd.read_csv(FILE_DB_XG, sep=None, engine="python", encoding="utf-8-sig")
+            )
+        except Exception:
+            pass
+
+    fonte = ""
+    df_nuovo = pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
+
+    if feed_url:
+        try:
+            df_nuovo = _scarica_xg_da_feed_remoto(feed_url, api_key=api_key)
+            if not df_nuovo.empty:
+                fonte = "Feed remoto xG"
+        except Exception as e:
+            st.warning(f"⚠️ Feed xG remoto non raggiungibile ({e}): uso fallback da DB Calcio.")
+
+    if df_nuovo.empty:
+        df_nuovo = _calcola_xg_proxy_da_db_calcio(FILE_DB_CALCIO)
+        if not df_nuovo.empty:
+            fonte = "Proxy DB Calcio (merge con cache esistente)"
+
+    if df_nuovo.empty and df_esistente.empty:
+        st.warning("⚠️ Nessun dato xG disponibile: Delphi userà i gol reali.")
+        return None
+
+    if not df_esistente.empty and not df_nuovo.empty:
+        map_old = {_normalizza_chiave_squadra(r["Squadra"]): r for _, r in df_esistente.iterrows()}
+        for _, r in df_nuovo.iterrows():
+            k = _normalizza_chiave_squadra(r["Squadra"])
+            if k:
+                map_old[k] = r
+        df_finale = pd.DataFrame(list(map_old.values()))
+    elif not df_nuovo.empty:
+        df_finale = df_nuovo
+    else:
+        df_finale = df_esistente
+        fonte = "Cache locale esistente"
+
+    df_finale = _normalizza_df_xg(df_finale)
+    df_finale.to_csv(FILE_DB_XG, index=False)
+
+    st.session_state["xg_mem_cache"] = {}
+    st.session_state["xg_remote_disabled"] = False
+    _carica_mappa_xg_da_csv.clear()
+
+    st.success(f"✅ Cache xG aggiornata ({len(df_finale)} squadre — {fonte}).")
+    return df_finale
+    
 def _normalizza_chiave_squadra(nome_squadra):
     if not nome_squadra:
         return ""
