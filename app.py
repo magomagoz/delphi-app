@@ -1511,6 +1511,64 @@ def analizza_performance_campionato(camp_filtro, solo_gold=False):
     except Exception as e:
         st.error(f"Errore analisi: {e}")
 
+def _mostra_blocco_statistiche(df_sub, titolo):
+    """Calcola e mostra metriche + grafico a barre per un sottoinsieme di match."""
+    if df_sub.empty:
+        st.info(f"Nessun match disponibile per: **{titolo}**")
+        return
+
+    stats = {k: [0, 0] for k in MERCATI_STATISTICHE}
+
+    for _, row in df_sub.iterrows():
+        try:
+            h, a = map(int, str(row['Risultato_Reale']).split('-'))
+            ph, pa = map(int, str(row['PT_Reale']).split('-'))
+            real_1t = "1" if ph > pa else ("2" if pa > ph else "X")
+            real_ft = "1" if h > a else ("2" if a > h else "X")
+            real_htft = f"{real_1t}-{real_ft}"
+
+            esiti = valuta_mercati_riga(row, h, a, ph, pa, real_htft)
+            for mercato, preso in esiti.items():
+                stats[mercato][1] += 1
+                if preso:
+                    stats[mercato][0] += 1
+        except Exception:
+            continue
+
+    st.markdown(f"#### {titolo} ({len(df_sub)} match)")
+
+    keys = list(stats.keys())
+    for i in range(0, len(keys), 3):
+        cols = st.columns(3)
+        for j in range(3):
+            if i + j < len(keys):
+                market = keys[i + j]
+                v = stats[market]
+                if v[1] > 0:
+                    wr = v[0] / v[1]
+                    is_gold = wr >= 0.75
+                    with cols[j]:
+                        st.metric(
+                            label=market,
+                            value=f"{wr:.1%}",
+                            delta=f"{v[0]}/{v[1]} presi",
+                            delta_color="normal" if not is_gold else "off"
+                        )
+                        if is_gold:
+                            st.markdown("🏆 **GOLD**")
+                        else:
+                            st.markdown("➖")
+
+    win_rates = [v[0] / v[1] if v[1] > 0 else 0 for v in stats.values()]
+    colori = ["#FFD700" if wr >= 0.75 else "#4A90E2" for wr in win_rates]
+    chart_data = pd.DataFrame({
+        'Mercato': list(stats.keys()),
+        'Win Rate': win_rates,
+        'Colore': colori
+    })
+    st.bar_chart(chart_data, x='Mercato', y='Win Rate', color='Colore')
+
+
 def analizza_performance_squadra_gold(squadra_target, solo_gold=False):
     if not os.path.exists(FILE_DB_PRONOSTICI):
         st.warning("Cronologia pronostici non trovata.")
@@ -1519,63 +1577,46 @@ def analizza_performance_squadra_gold(squadra_target, solo_gold=False):
     try:
         df_cron = pd.read_csv(FILE_DB_PRONOSTICI)
         df_v = df_cron[
-            (df_cron['Risultato_Reale'] != "N/D") &
-            (df_cron['PT_Reale'] != "N/D") &
-            (df_cron['Partita'].str.contains(squadra_target, case=False, na=False))
+            df_cron['Risultato_Reale'].notna() &
+            df_cron['PT_Reale'].notna() &
+            (df_cron['Risultato_Reale'].astype(str).str.strip() != "N/D") &
+            (df_cron['PT_Reale'].astype(str).str.strip() != "N/D")
         ].copy()
 
         if solo_gold and 'Categoria' in df_v.columns:
             df_v = df_v[df_v['Categoria'] == '🏆 GOLD']
 
-        if df_v.empty:
+        # Estrai casa e fuori dalla colonna "Partita" ("SquadraA vs SquadraB")
+        target_low = squadra_target.strip().lower()
+        split_partita = df_v['Partita'].astype(str).str.split(' vs ', n=1, expand=True)
+        if split_partita.shape[1] < 2:
+            st.info("Formato colonna 'Partita' non valido.")
+            return
+
+        df_v['_casa'] = split_partita[0].astype(str).str.strip().str.lower()
+        df_v['_fuori'] = split_partita[1].astype(str).str.strip().str.lower()
+
+        df_casa = df_v[df_v['_casa'].str.contains(target_low, na=False)].copy()
+        df_fuori = df_v[df_v['_fuori'].str.contains(target_low, na=False)].copy()
+        df_tot = df_v[df_v['_casa'].str.contains(target_low, na=False) | df_v['_fuori'].str.contains(target_low, na=False)].copy()
+
+        if df_tot.empty:
             st.info(f"Nessun match terminato trovato per **{squadra_target}**.")
             return
 
-        match_contati = len(df_v)
-        st.markdown(f"### 📊 Report: **{squadra_target}** ({match_contati} match)")
+        st.markdown(f"### 📊 Report Completo: **{squadra_target}**")
 
-        stats = {k: [0, 0] for k in MERCATI_STATISTICHE}
+        # 1. TOTALE (Casa + Trasferta)
+        _mostra_blocco_statistiche(df_tot, "🌍 Totale (Casa + Trasferta)")
 
-        for _, row in df_v.iterrows():
-            try:
-                h, a = map(int, str(row['Risultato_Reale']).split('-'))
-                ph, pa = map(int, str(row['PT_Reale']).split('-'))
-                real_1t = "1" if ph > pa else ("2" if pa > ph else "X")
-                real_ft = "1" if h > a else ("2" if a > h else "X")
-                real_htft = f"{real_1t}-{real_ft}"
+        st.divider()
 
-                esiti = valuta_mercati_riga(row, h, a, ph, pa, real_htft)
-                for mercato, preso in esiti.items():
-                    stats[mercato][1] += 1
-                    if preso:
-                        stats[mercato][0] += 1
-            except Exception:
-                continue
-
-        keys = list(stats.keys())
-        for i in range(0, len(keys), 3):
-            cols = st.columns(3)
-            for j in range(3):
-                if i + j < len(keys):
-                    market = keys[i+j]
-                    v = stats[market]
-                    if v[1] > 0:
-                        wr = v[0] / v[1]
-                        is_gold = wr >= 0.75
-                        with cols[j]:
-                            st.metric(label=market, value=f"{wr:.1%}", delta=f"{v[0]}/{v[1]} presi", delta_color="normal" if not is_gold else "off")
-                            if is_gold: st.markdown("🏆 **GOLD**")
-                            else: st.markdown("➖")
-
-        st.write("#### 📈 Precisione per pronostico")
-        win_rates = [v[0]/v[1] if v[1]>0 else 0 for v in stats.values()]
-        colori = ["#FFD700" if wr >= 0.75 else "#4A90E2" for wr in win_rates]
-        chart_data = pd.DataFrame({
-            'Mercato': list(stats.keys()),
-            'Win Rate': win_rates,
-            'Colore': colori
-        })
-        st.bar_chart(chart_data, x='Mercato', y='Win Rate', color='Colore')
+        # 2. SOLO CASA e SOLO TRASFERTA affiancati (o uno sotto l'altro su schermi stretti)
+        col_casa, col_fuori = st.columns(2)
+        with col_casa:
+            _mostra_blocco_statistiche(df_casa, "🏠 Solo in Casa")
+        with col_fuori:
+            _mostra_blocco_statistiche(df_fuori, "✈️ Solo in Trasferta")
 
     except Exception as e:
         st.error(f"Errore analisi squadra: {e}")
