@@ -2786,43 +2786,13 @@ with tab4:
 
     st.markdown("---")    
     
-    st.subheader("🎯 Cache xG (CSV opzionale)")
-    st.caption("Carica un CSV con colonne: Squadra, xG_Fatti, xG_Subiti. Se manca o è vuoto, Delphi usa automaticamente i gol reali.")
-
-    uploaded_xg = st.file_uploader("Carica file CSV xG", type=["csv"], key="upload_xg_csv")
-    if uploaded_xg is not None:
-        try:
-            df_xg_up = pd.read_csv(uploaded_xg, sep=None, engine="python", encoding="utf-8-sig")
-            df_xg_up.columns = [str(c).strip() for c in df_xg_up.columns]
-
-            rename_map = {}
-            for c in df_xg_up.columns:
-                low = c.lower()
-                if low in ("squadra", "team"):
-                    rename_map[c] = "Squadra"
-                elif low in ("xg_fatti", "xgf", "xg for"):
-                    rename_map[c] = "xG_Fatti"
-                elif low in ("xg_subiti", "xga", "xg against"):
-                    rename_map[c] = "xG_Subiti"
-            if rename_map:
-                df_xg_up = df_xg_up.rename(columns=rename_map)
-
-            col_ok = all(c in df_xg_up.columns for c in ["Squadra", "xG_Fatti", "xG_Subiti"])
-            if col_ok:
-                df_xg_up["xG_Fatti"] = pd.to_numeric(df_xg_up["xG_Fatti"].astype(str).str.replace(",", "."), errors="coerce")
-                df_xg_up["xG_Subiti"] = pd.to_numeric(df_xg_up["xG_Subiti"].astype(str).str.replace(",", "."), errors="coerce")
-                df_xg_up = df_xg_up.dropna(subset=["Squadra", "xG_Fatti", "xG_Subiti"])
-
-                if st.button("💾 Salva Cache xG", use_container_width=True):
-                    df_xg_up.to_csv(FILE_DB_XG, index=False)
-                    st.session_state["xg_mem_cache"] = {}
-                    st.session_state["xg_remote_disabled"] = False
-                    st.success(f"✅ Cache xG salvata ({len(df_xg_up)} squadre).")
-                    st.rerun()
-            else:
-                st.error(f"❌ Colonne trovate: {list(df_xg_up.columns)}. Servono: Squadra, xG_Fatti, xG_Subiti.")
-        except Exception as e:
-            st.error(f"Errore lettura CSV xG: {e}")
+    st.subheader("🎯 Stato Cache xG (Automatica)")
+    if os.path.exists(FILE_DB_XG):
+        mtime_str = datetime.fromtimestamp(os.path.getmtime(FILE_DB_XG)).strftime("%d/%m/%Y %H:%M")
+        df_xg_view = _normalizza_df_xg(pd.read_csv(FILE_DB_XG, sep=None, engine="python", encoding="utf-8-sig"))
+        st.success(f"📁 `{FILE_DB_XG}` attiva: **{len(df_xg_view)}** squadre — ultimo aggiornamento: **{mtime_str}**.")
+    else:
+        st.info("ℹ️ Nessun file `xg_cache_stagione.csv` presente: al prossimo **Aggiorna tutti i Dati** verrà generato in automatico.")
 
     if os.path.exists(FILE_DB_XG):
         st.info(f"📁 Cache xG attiva: `{FILE_DB_XG}`")
