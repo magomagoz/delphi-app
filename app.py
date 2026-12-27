@@ -11,15 +11,19 @@ from fpdf import FPDF
 from scipy.stats import pearsonr
 import json
 
+ROMA_TZ = pytz.timezone("Europe/Rome")
+
+
 def now_roma_str(fmt="%Y-%m-%d %H:%M"):
-    return datetime.now(pytz.timezone("Europe/Rome")).strftime(fmt)
+    return datetime.now(ROMA_TZ).strftime(fmt)
 
 
 def format_mtime_roma(file_path, fmt="%d/%m/%Y %H:%M"):
     ts = os.path.getmtime(file_path)
-    dt_roma = datetime.fromtimestamp(ts, tz=pytz.UTC).astimezone(pytz.timezone("Europe/Rome"))
+    dt_roma = datetime.fromtimestamp(ts, tz=pytz.UTC).astimezone(ROMA_TZ)
     return dt_roma.strftime(fmt)
-    
+
+
 MAPPA_UNDERSTAT = {
     # --- SERIE A ---
     'Milan': 'AC_Milan', 'Inter': 'Inter', 'Roma': 'Roma',
@@ -76,7 +80,7 @@ MAPPA_UNDERSTAT = {
     'M\'gladbach': 'Borussia_M.Gladbach', 'Gladbach': 'Borussia_M.Gladbach', 'Borussia Monchengladbach': 'Borussia_M.Gladbach',
     'Union Berlin': 'Union_Berlin', 'Bochum': 'Bochum',
     'Koln': 'FC_Cologne', 'Cologne': 'FC_Cologne', 'Darmstadt': 'Darmstadt',
-    'St. Pauli': 'St_Pauli', 'Kiel': 'Holstein_Kiel', 'Bayern': 'Bayern_Munich', 'FC Bayern': 'Bayern_Munich', 'RB Leipzig': 'RB_Leipzig',
+    'St. Pauli': 'St_Pauli', 'Kiel': 'Holstein_Kiel', 'FC Bayern': 'Bayern_Munich',
     'Borussia M\'gladbach': 'Borussia_M.Gladbach', 'Köln': 'FC_Cologne',
 
     # --- LIGUE 1 ---
@@ -88,8 +92,9 @@ MAPPA_UNDERSTAT = {
     'Montpellier': 'Montpellier', 'Strasbourg': 'Strasbourg',
     'Nantes': 'Nantes', 'Le Havre': 'Le_Havre', 'Havre': 'Le_Havre',
     'Lorient': 'Lorient', 'Metz': 'Metz', 'Clermont': 'Clermont_Foot',
-    'Auxerre': 'Auxerre', 'Angers': 'Angers', 'Saint-Etienne': 'Saint-Etienne', 'Paris SG': 'Paris_Saint_Germain', 'Olympique Lyonnais': 'Lyon',
-    'Olympique de Marseille': 'Marseille', 'AS Monaco': 'Monaco', 'Stade Brestois': 'Brest',
+    'Auxerre': 'Auxerre', 'Angers': 'Angers', 'Saint-Etienne': 'Saint-Etienne',
+    'Olympique Lyonnais': 'Lyon', 'Olympique de Marseille': 'Marseille',
+    'AS Monaco': 'Monaco', 'Stade Brestois': 'Brest',
 
     # Varianti extra comuni da API / report
     'AC Milan': 'AC_Milan',
@@ -119,9 +124,7 @@ MAPPA_UNDERSTAT = {
     'PSV Eindhoven': 'PSV_Eindhoven',
     'Sporting CP': 'Sporting_CP',
     'FC Porto': 'Porto',
-    'Deportivo La Coruna': 'Acoruna',
-    'Deportivo La Coruna': 'Deportivo'
-
+    'Deportivo La Coruna': 'Deportivo',
 }
 
 COLONNE_MINUTI_GOL = [
@@ -138,9 +141,19 @@ COLONNE_MINUTI_GOL = [
 FASCE_1T = {"1-15'", "16-30'", "31-45'"}
 FASCE_2T = {"46-60'", "61-75'", "76-90'"}
 
-
 FILE_DB_XG = "xg_cache_stagione.csv"
 XG_REQUEST_TIMEOUT = 4.0
+API_TOKEN = 'c7a609a0580f4200add2751d787b3c68'
+FILE_DB_CALCIO = 'database_pro_stagione_in_corso.csv'
+FILE_DB_PRONOSTICI = 'database_pronostici.csv'
+
+
+def _normalizza_chiave_squadra(nome_squadra):
+    if not nome_squadra:
+        return ""
+    s = str(nome_squadra).strip()
+    return MAPPA_UNDERSTAT.get(s, s).replace("_", " ").lower()
+
 
 def _get_xg_config():
     feed_url = os.environ.get("XG_FEED_URL", "").strip()
@@ -187,7 +200,7 @@ def _normalizza_df_xg(df_xg):
 
     df_norm = df_norm[df_norm["Squadra"] != ""].dropna(subset=["xG_Fatti", "xG_Subiti"])
     if "Aggiornato_Il" not in df_norm.columns:
-        df_norm["Aggiornato_Il"] = now_roma_str().strftime("%Y-%m-%d %H:%M")
+        df_norm["Aggiornato_Il"] = now_roma_str("%Y-%m-%d %H:%M")
 
     df_norm["_key"] = df_norm["Squadra"].apply(_normalizza_chiave_squadra)
     df_norm = df_norm[df_norm["_key"] != ""].drop_duplicates(subset=["_key"], keep="last")
@@ -200,7 +213,8 @@ def _scarica_xg_da_feed_remoto(feed_url, api_key=""):
         headers["X-API-Key"] = api_key
         headers["Authorization"] = f"Bearer {api_key}"
 
-    resp = requests.get(feed_url, headers=headers, timeout=8.0)
+    timeout_val = max(8.0, float(XG_REQUEST_TIMEOUT))
+    resp = requests.get(feed_url, headers=headers, timeout=timeout_val)
     resp.raise_for_status()
 
     content_type = resp.headers.get("Content-Type", "").lower()
@@ -216,6 +230,21 @@ def _scarica_xg_da_feed_remoto(feed_url, api_key=""):
     return _normalizza_df_xg(df_raw)
 
 
+def applica_filtro_gaussiano(valori, sigma):
+    if len(valori) == 0:
+        return 1.2
+
+    pesi = []
+    N = len(valori)
+    for i in range(N):
+        distanza = (N - 1) - i
+        peso = math.exp(-(distanza ** 2) / (2 * (sigma ** 2)))
+        pesi.append(peso)
+
+    media_pesata = sum(v * p for v, p in zip(valori, pesi)) / sum(pesi)
+    return media_pesata
+
+
 def _calcola_xg_proxy_da_db_calcio(file_db_calcio):
     if not os.path.exists(file_db_calcio):
         return pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
@@ -226,7 +255,7 @@ def _calcola_xg_proxy_da_db_calcio(file_db_calcio):
         return pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
 
     squadre = sorted(set(giocate["HomeTeam"].dropna()).union(set(giocate["AwayTeam"].dropna())))
-    now_str = now_roma_str().strftime("%Y-%m-%d %H:%M")
+    now_str = now_roma_str("%Y-%m-%d %H:%M")
     righe = []
 
     for sq in squadre:
@@ -239,15 +268,10 @@ def _calcola_xg_proxy_da_db_calcio(file_db_calcio):
         raw_xg_f = applica_filtro_gaussiano(gf_vals, sigma=6.5)
         raw_xg_s = applica_filtro_gaussiano(ga_vals, sigma=6.5)
 
-        # Regressione leggera verso la media campionato (1.35 gol/squadra)
         media_ref = 1.35
         peso_media = 0.25 if len(sub) >= 10 else 0.40
-        xg_f = (raw_xg_f * (1 - peso_media)) + (media_ref * peso_media)
-        xg_s = (raw_xg_s * (1 - peso_media)) + (media_ref * peso_media)
-
-        # Clamp anti-outlier
-        xg_f = max(0.60, min(2.40, float(xg_f)))
-        xg_s = max(0.60, min(2.40, float(xg_s)))
+        xg_f = max(0.60, min(2.40, float((raw_xg_f * (1.0 - peso_media)) + (media_ref * peso_media))))
+        xg_s = max(0.60, min(2.40, float((raw_xg_s * (1.0 - peso_media)) + (media_ref * peso_media))))
 
         righe.append({
             "Squadra": sq,
@@ -313,12 +337,7 @@ def aggiorna_database_xg():
 
     st.success(f"✅ Cache xG aggiornata ({len(df_finale)} squadre — {fonte}).")
     return df_finale
-    
-def _normalizza_chiave_squadra(nome_squadra):
-    if not nome_squadra:
-        return ""
-    s = str(nome_squadra).strip()
-    return MAPPA_UNDERSTAT.get(s, s).replace("_", " ").lower()
+
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def _carica_mappa_xg_da_csv(file_path, mtime):
@@ -345,6 +364,7 @@ def _carica_mappa_xg_da_csv(file_path, mtime):
             mappa[key] = (float(gf), float(ga))
     return mappa
 
+
 def _salva_xg_in_cache_csv(nome_squadra, xg_fatti, xg_subiti):
     """Aggiorna in modo sicuro il CSV locale di cache xG (best-effort)."""
     try:
@@ -363,31 +383,28 @@ def _salva_xg_in_cache_csv(nome_squadra, xg_fatti, xg_subiti):
             "Squadra": nome_squadra,
             "xG_Fatti": round(float(xg_fatti), 3),
             "xG_Subiti": round(float(xg_subiti), 3),
-            "Aggiornato_Il": now_roma_str().strftime("%Y-%m-%d %H:%M"),
+            "Aggiornato_Il": now_roma_str("%Y-%m-%d %H:%M"),
         }])
         df_new = pd.concat([df_old, nuova], ignore_index=True)
         df_new.to_csv(FILE_DB_XG, index=False)
     except Exception:
         pass
 
+
 @st.cache_data(ttl=21600, show_spinner=False)
 def _fetch_xg_remoto_cached(slug_understat, stagione="2026"):
-    """Hook opzionale per fetch remoto con timeout breve; disattivabile da session_state."""
     if not slug_understat:
         return None, None
-    # Nota: Understat spesso richiede parsing JS/datesData lato client.
-    # Se non hai un endpoint JSON/API dedicato, lascia questo hook a None, None
-    # e alimenta xg_cache_stagione.csv da import/aggiornamento controllato.
     url = f"https://understat.com/team/{slug_understat}/{stagione}"
     headers = {"User-Agent": "Mozilla/5.0"}
     try:
         resp = requests.get(url, headers=headers, timeout=XG_REQUEST_TIMEOUT)
         if resp.status_code != 200:
             return None, None
-        # Nessun parser fragile qui: evita falsi positivi o blocchi.
         return None, None
     except Exception:
         return None, None
+
 
 def ottieni_xg_understat(nome_squadra, usa_remoto=False, stagione="2026"):
     """Restituisce (xg_fatti, xg_subiti) da cache CSV/sessione; fallback (None, None)."""
@@ -405,7 +422,6 @@ def ottieni_xg_understat(nome_squadra, usa_remoto=False, stagione="2026"):
         mem_cache[key] = mappa_csv[key]
         return mappa_csv[key]
 
-    # Circuit breaker per evitare attese ripetute in loop massivi
     if usa_remoto and not st.session_state.get("xg_remote_disabled", False):
         slug = MAPPA_UNDERSTAT.get(str(nome_squadra).strip())
         xg_f, xg_s = _fetch_xg_remoto_cached(slug, stagione=stagione)
@@ -418,6 +434,21 @@ def ottieni_xg_understat(nome_squadra, usa_remoto=False, stagione="2026"):
 
     mem_cache[key] = (None, None)
     return None, None
+
+
+def applica_blend_xg(att_h, dif_h, att_a, dif_a, xg_h, xg_a, peso_xg=0.30):
+    xg_fatti_h, xg_subiti_h = xg_h
+    xg_fatti_a, xg_subiti_a = xg_a
+    if xg_fatti_h is None or xg_fatti_a is None:
+        return att_h, dif_h, att_a, dif_a
+    peso_stat = 1.0 - peso_xg
+    return (
+        (att_h * peso_stat) + (xg_fatti_h * peso_xg),
+        (dif_h * peso_stat) + (xg_subiti_h * peso_xg),
+        (att_a * peso_stat) + (xg_fatti_a * peso_xg),
+        (dif_a * peso_stat) + (xg_subiti_a * peso_xg),
+    )
+
 
 @st.cache_data(ttl=900, show_spinner=False)
 def _costruisci_statistiche_minuti_memoria(df_giocate_json_tuple, squadre_tuple, refresh_token=0):
@@ -479,13 +510,14 @@ def _costruisci_statistiche_minuti_memoria(df_giocate_json_tuple, squadre_tuple,
 
     return pd.DataFrame(righe, columns=COLONNE_MINUTI_GOL)
 
-# 2) Helper per avg_g per lega (da usare in estrai_top_10_europa e scansiona_segnali_gold)
+
 def get_avg_goals_lega(giocate_df, codice_lega, fallback_df=None):
     base_df = fallback_df if fallback_df is not None else giocate_df
     sub = giocate_df[giocate_df['League'] == codice_lega]
     src = sub if len(sub) >= 20 else base_df
     val = pd.to_numeric(src['FTHG'], errors='coerce').mean()
     return max(1.1, float(val)) if pd.notnull(val) else 1.5
+
 
 def aggiorna_database_minuti_gol(stagione="2026", forza_aggiornamento=True, mostra_anteprima=True):
     """Popola o aggiorna in memoria lo storico minuti gol derivato dal DB calcio."""
@@ -555,6 +587,12 @@ def carica_minuti_in_memoria(stagione="2026", squadre_coinvolte=None, df_giocate
     return None
 
 
+def stima_quota(prob, aggio=0.0):
+    if prob <= 0.001:
+        return 99.00
+    return round(1 / (prob * (1.0 + aggio)), 2)
+
+
 def calcola_mpg_mug_da_db(casa, fuori, exp_h, exp_a, dist_1t_h=50.0, dist_2t_h=50.0, dist_1t_a=50.0, dist_2t_a=50.0, fatica=False, df_minuti=None):
     fasce = [(0, 15), (15, 30), (30, 45), (45, 60), (60, 75), (75, 90)]
     labels = [f"{a+1}-{b}'" for a, b in fasce]
@@ -602,11 +640,11 @@ def calcola_mpg_mug_da_db(casa, fuori, exp_h, exp_a, dist_1t_h=50.0, dist_2t_h=5
 
     fatica_boost = 1.15 if fatica else 1.0
     pesi_mug_1t = [0.12, 0.28, 0.60]
-    pesi_mug_2t = [0.12, 0.23, 0.65 * fatica_boost]  # Include il peso reale del recupero (76-90'+)
+    pesi_mug_2t = [0.12, 0.23, 0.65 * fatica_boost]
     pesi_mug = [p * (1.0 - quota_2t) for p in pesi_mug_1t] + [p * quota_2t for p in pesi_mug_2t]
     som_mug = sum(pesi_mug)
     mug_probs = {lbl: (pesi_mug[i] / som_mug) * (1.0 - p_no_gol) for i, lbl in enumerate(labels)}
-    
+
     top_mpg = sorted(mpg_probs.items(), key=lambda x: x[1], reverse=True)[:2]
     top_mug = sorted(mug_probs.items(), key=lambda x: x[1], reverse=True)[:2]
 
@@ -624,6 +662,7 @@ def calcola_mpg_mug_da_db(casa, fuori, exp_h, exp_a, dist_1t_h=50.0, dist_2t_h=5
         "media_mpg_str": f"{sum(medie_mpg)/len(medie_mpg):.1f}'" if medie_mpg else "N.D.",
         "media_mug_str": f"{sum(medie_mug)/len(medie_mug):.1f}'" if medie_mug else "N.D.",
     }
+
 
 # --- 1. CONFIGURAZIONE ---
 st.set_page_config(page_title="Delphi Predictor Pro", layout="wide")
@@ -643,9 +682,6 @@ if os.path.exists("banner.png"):
 else:
     st.markdown("<h1 style='text-align: center;'>⚽ Delphi Predictor Pro</h1>", unsafe_allow_html=True)
 
-API_TOKEN = 'c7a609a0580f4200add2751d787b3c68'
-FILE_DB_CALCIO = 'database_pro_stagione_in_corso.csv'
-FILE_DB_PRONOSTICI = 'database_pronostici.csv'
 
 def pulisci_per_pdf(testo):
     if not testo:
@@ -655,7 +691,8 @@ def pulisci_per_pdf(testo):
         if ord(ch) < 0x2600 or ch in ("|", ":", "-", "/", "(", ")", ".", ",")
     ).strip()
     return pulito.encode("latin-1", "ignore").decode("latin-1")
-    
+
+
 def _disegna_box_pdf(pdf, titolo, testo, bg_rgb, border_rgb, h_riga=4.8, pad_y=2.0):
     testo_pulito = pulisci_per_pdf(testo or "").strip()
     if not testo_pulito:
@@ -665,14 +702,12 @@ def _disegna_box_pdf(pdf, titolo, testo, bg_rgb, border_rgb, h_riga=4.8, pad_y=2
     larghezza = 190
     y_inizio = pdf.get_y()
 
-    # Calcola altezza effettiva usando una copia o misurando le righe
     pdf.set_font("Arial", 'B', 8.5)
     titolo_pulito = pulisci_per_pdf(titolo)
     pdf.set_font("Arial", '', 8.5)
     righe = pdf.multi_cell(larghezza - 6, h_riga, testo_pulito, split_only=True)
     altezza = max(11.0, pad_y * 2 + 5.0 + len(righe) * h_riga)
 
-    # Se non ci sta nella pagina corrente, vai a capo
     if y_inizio + altezza > (297 - 8):
         pdf.add_page()
         y_inizio = pdf.get_y()
@@ -702,7 +737,6 @@ def genera_pdf_pronostico(d):
     pdf.set_auto_page_break(auto=True, margin=8)
     pdf.add_page()
 
-    # --- 1. INTESTAZIONE E LOGHI ---
     pdf.set_fill_color(0, 96, 156)
     pdf.rect(0, 0, 210, 30, 'F')
 
@@ -724,7 +758,6 @@ def genera_pdf_pronostico(d):
     pdf.set_text_color(0, 0, 0)
     pdf.set_y(33)
 
-    # --- 2. DETTAGLI MATCH ---
     pdf.set_font("Arial", 'B', 14)
     pdf.cell(0, 7, pulisci_per_pdf(d['Partita']), ln=True, align='C')
 
@@ -732,7 +765,6 @@ def genera_pdf_pronostico(d):
     pdf.cell(0, 5.5, f"Campionato: {pulisci_per_pdf(d.get('League', 'N.D.'))}  |  Evento del {d['Data']} - Ore {d['Ora']}", ln=True, align='C')
     pdf.ln(1.5)
 
-    # --- 2B. RIQUADRI COLORATI (ROSSO / BLU / VERDE) ---
     alert_parti = []
     if d.get('is_big_match'):
         alert_parti.append("Big Match/Derby: probabile partita molto tattica.")
@@ -741,23 +773,11 @@ def genera_pdf_pronostico(d):
     if not d.get('rodaggio_completato', True):
         alert_parti.append("Campionato in fase iniziale (< 5 match per squadra).")
     if alert_parti:
-        _disegna_box_pdf(
-            pdf,
-            "ALERT MATCH",
-            "  |  ".join(alert_parti),
-            bg_rgb=(135, 28, 38),
-            border_rgb=(239, 68, 68),
-        )
+        _disegna_box_pdf(pdf, "ALERT MATCH", "  |  ".join(alert_parti), (135, 28, 38), (239, 68, 68))
 
     insight_txt = d.get('market_advice', '')
     if insight_txt:
-        _disegna_box_pdf(
-            pdf,
-            "INSIGHT DELPHI",
-            insight_txt,
-            bg_rgb=(16, 42, 67),
-            border_rgb=(56, 189, 248),
-        )
+        _disegna_box_pdf(pdf, "INSIGHT DELPHI", insight_txt, (16, 42, 67), (56, 189, 248))
 
     try:
         fiducia_val = int(str(d.get('Fiducia', '0')).replace('%', '').strip())
@@ -774,9 +794,8 @@ def genera_pdf_pronostico(d):
         fid_txt = f"FIDUCIA MEDIA ({fiducia_val}%): Valutazione equilibrata sui mercati principali."
         fid_bg, fid_border = (15, 61, 46), (52, 211, 153)
 
-    _disegna_box_pdf(pdf, "FIDUCIA", fid_txt, bg_rgb=fid_bg, border_rgb=fid_border)
+    _disegna_box_pdf(pdf, "FIDUCIA", fid_txt, fid_bg, fid_border)
 
-    # --- 3. INFO TECNICHE ---
     pdf.set_fill_color(240, 240, 240)
     pdf.set_font("Arial", 'B', 9.5)
     pdf.cell(95, 6, " Dettagli Tecnici", border=1, fill=True)
@@ -793,7 +812,6 @@ def genera_pdf_pronostico(d):
 
     pdf.ln(2.5)
 
-    # --- SEZIONE FORMA SQUADRE (Trend ultime 4) ---
     pdf.set_fill_color(240, 240, 240)
     pdf.set_font("Arial", 'B', 9.5)
     pdf.cell(95, 6, f" Forma {pulisci_per_pdf(d['casa_nome'])}", border=1, fill=True)
@@ -815,7 +833,6 @@ def genera_pdf_pronostico(d):
 
     pdf.ln(2.5)
 
-    # --- 4. PRONOSTICI PRINCIPALI ---
     pdf.set_font("Arial", 'B', 10.5)
     pdf.set_fill_color(0, 96, 156)
     pdf.set_text_color(255, 255, 255)
@@ -836,19 +853,15 @@ def genera_pdf_pronostico(d):
 
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("Arial", 'B', 9.5)
-
     p_over = 1 - d['pu']
     p_nogol = 1 - d['pg']
-
     esito_uo = "UNDER 2.5" if d['pu'] >= p_over else "OVER 2.5"
     esito_gng = "GOL" if d['pg'] >= p_nogol else "NO GOL"
-
     pdf.cell(95, 7, esito_uo, border=1, align='C')
     pdf.cell(95, 7, esito_gng, border=1, ln=True, align='C')
 
     pdf.ln(2.5)
 
-    # --- SOMMA GOL ---
     pdf.set_font("Arial", 'B', 10)
     pdf.set_fill_color(0, 96, 156)
     pdf.set_text_color(255, 255, 255)
@@ -856,14 +869,12 @@ def genera_pdf_pronostico(d):
 
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("Arial", '', 8.5)
-
     pdf.cell(190, 5.5, f"SOMMA GOL FINALE: {pulisci_per_pdf(d.get('SGF', 'N.D.'))}", border=1, ln=True)
     pdf.cell(190, 5.5, f"SOMMA GOL CASA: {pulisci_per_pdf(d.get('SGC', 'N.D.'))}", border=1, ln=True)
     pdf.cell(190, 5.5, f"SOMMA GOL OSPITE: {pulisci_per_pdf(d.get('SGO', 'N.D.'))}", border=1, ln=True)
 
     pdf.ln(2.5)
 
-    # --- 5. RISULTATI ESATTI ---
     pdf.set_font("Arial", 'B', 10)
     pdf.set_fill_color(0, 96, 156)
     pdf.set_text_color(255, 255, 255)
@@ -871,13 +882,11 @@ def genera_pdf_pronostico(d):
 
     pdf.set_text_color(0, 0, 0)
     pdf.set_font("Arial", '', 8.5)
-
     pdf.multi_cell(190, 5, f"TOP 6 RE FINALI: {pulisci_per_pdf(d.get('Top 6 RE Finali', 'N.D.'))}", border=1)
     pdf.cell(190, 5.5, f"TOP 3 RE 1°T: {pulisci_per_pdf(d.get('Top 3 RE 1°T', 'N.D.'))}", border=1, ln=True)
 
     pdf.ln(2.5)
 
-    # --- 6. MPG E MUG ---
     pdf.set_font("Arial", 'B', 10)
     pdf.set_fill_color(0, 96, 156)
     pdf.set_text_color(255, 255, 255)
@@ -891,24 +900,32 @@ def genera_pdf_pronostico(d):
 
     return pdf.output(dest='S').encode('latin-1', errors='replace')
 
+
 def check_1x2(pred, home, away):
-    if home > away: d = "1"
-    elif away > home: d = "2"
-    else: d = "X"
+    if home > away:
+        d = "1"
+    elif away > home:
+        d = "2"
+    else:
+        d = "X"
     return str(pred).strip() == d
+
 
 def check_uo(pred, home, away):
     total = home + away
     d = "OVER 2.5" if total > 2.5 else "UNDER 2.5"
     return str(pred).strip().upper() == d
 
+
 def check_gng(pred, home, away):
     d = "GOL" if home > 0 and away > 0 else "NOGOL"
     return str(pred).strip().upper() == d
 
+
 def check_in_list(pred_string, value_to_find):
     preds = [p.strip() for p in str(pred_string).split(",")]
     return str(value_to_find).strip() in [p.strip() for p in preds]
+
 
 def estrai_fasce_da_stringa(pred_string):
     if not pred_string or str(pred_string).strip() in ["", "N/D", "nan", "None"]:
@@ -919,6 +936,7 @@ def estrai_fasce_da_stringa(pred_string):
         if pulita:
             fasce.append(pulita)
     return fasce
+
 
 def check_mpg_top2(pred_mpg_str, h, a, ph, pa):
     fasce = estrai_fasce_da_stringa(pred_mpg_str)
@@ -932,6 +950,7 @@ def check_mpg_top2(pred_mpg_str, h, a, ph, pa):
     ha_2t = any(f in FASCE_2T for f in fasce)
     return (gol_1t and ha_1t) or (not gol_1t and gol_2t and ha_2t)
 
+
 def check_mug_top2(pred_mug_str, h, a, ph, pa):
     fasce = estrai_fasce_da_stringa(pred_mug_str)
     if not fasce:
@@ -944,6 +963,7 @@ def check_mug_top2(pred_mug_str, h, a, ph, pa):
         return any(f in FASCE_2T for f in fasce)
     return any(f in FASCE_1T for f in fasce)
 
+
 # --- 3. FUNZIONI DATABASE ---
 def get_db_columns():
     return [
@@ -952,6 +972,7 @@ def get_db_columns():
         "Top 6 RE Finali", "Top 3 RE 1°T", "Top 3 HT/FT", "MPG Top 2", "MUG Top 2",
         "Fatica", "Match_ID", "Risultato_Reale", "PT_Reale"
     ]
+
 
 def inizializza_db():
     columns = get_db_columns()
@@ -966,11 +987,13 @@ def inizializza_db():
                 for c in mancanti:
                     df[c] = "N/D"
                 df.to_csv(FILE_DB_PRONOSTICI, index=False)
-        except:
+        except Exception:
             df = pd.DataFrame(columns=columns)
             df.to_csv(FILE_DB_PRONOSTICI, index=False)
 
+
 inizializza_db()
+
 
 def crea_backup_automatico():
     if not os.path.exists("backups"):
@@ -979,7 +1002,7 @@ def crea_backup_automatico():
     if os.path.exists(FILE_DB_PRONOSTICI):
         if os.path.getsize(FILE_DB_PRONOSTICI) < 50:
             return
-        data_oggi = now_roma_str().strftime("%Y-%m-%d")
+        data_oggi = now_roma_str("%Y-%m-%d")
         nome_backup = f"backups/pronostici_backup_{data_oggi}.csv"
 
         if not os.path.exists(nome_backup):
@@ -992,6 +1015,7 @@ def crea_backup_automatico():
                     os.remove(files.pop(0))
             except Exception as e:
                 print(f"Errore backup: {e}")
+
 
 def ripristina_ultimo_backup():
     if not os.path.exists("backups"):
@@ -1007,9 +1031,10 @@ def ripristina_ultimo_backup():
         if df_backup.empty:
             return False, "L'ultimo backup trovato è vuoto!"
         df_backup.to_csv(FILE_DB_PRONOSTICI, index=False)
-        return True, f"Ripristinato backup del: {datetime.fromtimestamp(os.path.getmtime(ultimo_file)).strftime('%d/%m/%Y %H:%M')}"
+        return True, f"Ripristinato backup del: {format_mtime_roma(ultimo_file)}"
     except Exception as e:
         return False, f"Errore durante il ripristino: {e}"
+
 
 def normalizza_match_id(val):
     s = str(val).strip()
@@ -1019,6 +1044,7 @@ def normalizza_match_id(val):
         return str(int(float(s)))
     except ValueError:
         return s
+
 
 def salva_completo_in_locale(d_dict):
     try:
@@ -1039,10 +1065,12 @@ def salva_completo_in_locale(d_dict):
 
         df_updated = pd.concat([df_old, pd.DataFrame([nuova_riga])], ignore_index=True)
         df_updated.to_csv(FILE_DB_PRONOSTICI, index=False)
+        crea_backup_automatico()
         return True
     except Exception as e:
         st.error(f"❌ Errore salvataggio: {e}")
         return False
+
 
 def calcola_trend_forma(df_giocate, squadra):
     ultime = df_giocate[(df_giocate['HomeTeam'] == squadra) | (df_giocate['AwayTeam'] == squadra)].tail(4)
@@ -1066,8 +1094,8 @@ def calcola_trend_forma(df_giocate, squadra):
             stringa_trend.append("🔴")
 
     moltiplicatore = round(0.92 + (punti / 12) * 0.16, 2)
-    
     return "".join(stringa_trend), moltiplicatore
+
 
 # --- 4. FUNZIONI AGGIORNAMENTO API ---
 def aggiorna_database_calcio():
@@ -1093,11 +1121,8 @@ def aggiorna_database_calcio():
                     prima_data = matches[0]['utcDate'][:10]
                     ultima_data = matches[-1]['utcDate'][:10]
                     log_report.append({
-                        'Lega': comp,
-                        'Match Estratti': conteggio_match,
-                        'Data Primo Match': prima_data,
-                        'Data Ultimo Match': ultima_data,
-                        'Stato': '✅ OK'
+                        'Lega': comp, 'Match Estratti': conteggio_match,
+                        'Data Primo Match': prima_data, 'Data Ultimo Match': ultima_data, 'Stato': '✅ OK'
                     })
                 else:
                     log_report.append({
@@ -1109,7 +1134,6 @@ def aggiorna_database_calcio():
                     away = m['awayTeam']['shortName'] or m['awayTeam']['name']
                     home_crest = m['homeTeam'].get('crest', '')
                     away_crest = m['awayTeam'].get('crest', '')
-
                     ref = m['referees'][0]['name'] if m.get('referees') else 'N.D.'
                     rows.append([
                         comp, m['utcDate'], home, away, m['status'],
@@ -1149,6 +1173,7 @@ def aggiorna_database_calcio():
 
     except Exception as e:
         st.error(f"Errore aggiornamento dati: {e}")
+
 
 def aggiorna_risultati_pronostici():
     if not os.path.exists(FILE_DB_PRONOSTICI):
@@ -1193,9 +1218,11 @@ def aggiorna_risultati_pronostici():
 
     if changes > 0:
         df.to_csv(FILE_DB_PRONOSTICI, index=False)
+        crea_backup_automatico()
         st.success(f"Aggiornati {changes} risultati!")
     else:
         st.info("Nessun nuovo risultato trovato.")
+
 
 def genera_pronostici_massivi(giorni_anticipo=7):
     if not os.path.exists(FILE_DB_CALCIO):
@@ -1222,9 +1249,8 @@ def genera_pronostici_massivi(giorni_anticipo=7):
         id_fatti = []
 
     match_da_fare = match_validi[~match_validi['ID'].apply(normalizza_match_id).isin(id_fatti)]
-    
     if match_da_fare.empty:
-        st.info("👍 Tutti i match dei prossimi 7 giorni sono già stati pronosticati e salvati!")
+        st.info(f"👍 Tutti i match dei prossimi {giorni_anticipo} giorni sono già stati pronosticati e salvati!")
         return
 
     st.info(f"⏳ Calcolo in corso per {len(match_da_fare)} nuovi match... (Potrebbe richiedere un paio di minuti)")
@@ -1237,7 +1263,6 @@ def genera_pronostici_massivi(giorni_anticipo=7):
             if res and normalizza_match_id(res.get('Match_ID')) == normalizza_match_id(row['ID']):
                 dati_puliti = res.copy()
                 campi_da_pulire = ["SGF", "SGC", "SGO", "Top 6 RE Finali", "Top 3 RE 1°T", "Top 3 HT/FT", "MPG Top 2", "MUG Top 2"]
-
                 for campo in campi_da_pulire:
                     if campo in dati_puliti:
                         dati_puliti[campo] = re.sub(r'\s\(Q:\s\d+\.\d+\)', '', str(dati_puliti[campo]))
@@ -1248,172 +1273,147 @@ def genera_pronostici_massivi(giorni_anticipo=7):
 
                 nuova_riga = {col: dati_puliti.get(col, "N/D") for col in columns}
                 nuove_righe.append(nuova_riga)
-        except Exception as e:
+        except Exception:
             pass
         progress_bar.progress((i + 1) / len(match_da_fare))
 
     if nuove_righe:
         df_updated = pd.concat([df_pron, pd.DataFrame(nuove_righe)], ignore_index=True)
         df_updated.to_csv(FILE_DB_PRONOSTICI, index=False)
+        crea_backup_automatico()
         st.success(f"🚀 Fatto! Aggiunti {len(nuove_righe)} nuovi pronostici al database in un solo colpo.")
         time.sleep(2)
         st.rerun()
 
+
 # --- 5. LOGICA MATEMATICA E ANALISI ---
-def applica_filtro_gaussiano(valori, sigma):
-    if len(valori) == 0:
-        return 1.2
-
-    pesi = []
-    N = len(valori)
-    for i in range(N):
-        distanza = (N - 1) - i
-        peso = math.exp(-(distanza ** 2) / (2 * (sigma ** 2)))
-        pesi.append(peso)
-
-    media_pesata = sum(v * p for v, p in zip(valori, pesi)) / sum(pesi)
-    return media_pesata
-
-def stima_quota(prob, aggio=0.0):
-    if prob <= 0.001:
-        return 99.00
-    return round(1 / (prob * (1.0 + aggio)), 2)
-    
 def poisson_probability(actual, average):
-    if average <= 0: average = 0.01
+    if average <= 0:
+        average = 0.01
     return (math.pow(average, actual) * math.exp(-average)) / math.factorial(actual)
 
+
 def analizza_severita_arbitro(df, nome_arbitro):
-    if not nome_arbitro or nome_arbitro == 'N.D.' or df.empty: return 1.0
+    if not nome_arbitro or nome_arbitro == 'N.D.' or df.empty:
+        return 1.0
     try:
         partite = df[df['Referee'].str.contains(str(nome_arbitro), na=False, case=False)]
-        if len(partite) < 3: return 1.0
+        if len(partite) < 3:
+            return 1.0
         media_tot = (df['FTHG'] + df['FTAG']).mean()
         media_arb = (partite['FTHG'] + partite['FTAG']).mean()
-        if pd.isna(media_arb) or pd.isna(media_tot): return 1.0
+        if pd.isna(media_arb) or pd.isna(media_tot):
+            return 1.0
         return round(max(0.8, min(1.3, media_tot / media_arb)), 2)
-    except: return 1.0
+    except Exception:
+        return 1.0
+
 
 def controlla_fatica(df, squadra, data_match_str):
     try:
         data_m = pd.to_datetime(data_match_str, dayfirst=True).normalize()
         storico = df[(df['Status'] == 'FINISHED') &
-                    ((df['HomeTeam'] == squadra) | (df['AwayTeam'] == squadra))].copy()
-
-        if storico.empty: return False
+                     ((df['HomeTeam'] == squadra) | (df['AwayTeam'] == squadra))].copy()
+        if storico.empty:
+            return False
         storico['Date_dt'] = pd.to_datetime(storico['Date'], utc=True).dt.tz_localize(None).dt.normalize()
         ultima_partita = storico[storico['Date_dt'] < data_m]['Date_dt'].max()
-
         if pd.notnull(ultima_partita):
-            giorni_riposo = (data_m - ultima_partita).days
-            return giorni_riposo <= 3
-    except Exception as e:
+            return (data_m - ultima_partita).days <= 3
+    except Exception:
         pass
     return False
+
 
 def calcola_late_goal_index(casa, fuori):
     val = (len(str(casa)) + len(str(fuori))) % 10
     return round(val * 0.10 + 0.5, 2)
 
+
 def calcola_criterio_kelly(prob_modello, quota_bookmaker, frazione=0.30):
     if quota_bookmaker <= 1.0 or prob_modello <= 0:
         return 0.0
-
     b = quota_bookmaker - 1.0
     p = prob_modello
     q = 1.0 - p
-
     kelly_fraction = (b * p - q) / b
-
     if kelly_fraction <= 0:
         return 0.0
+    return round(kelly_fraction * frazione * 100, 2)
 
-    puntata_consigliata = kelly_fraction * frazione
-    return round(puntata_consigliata * 100, 2)
 
 def analizza_pericolosita_tempi(df_giocate, squadra):
     ultime = df_giocate[(df_giocate['HomeTeam'] == squadra) | (df_giocate['AwayTeam'] == squadra)].tail(15)
     gol_fatti_1t, gol_fatti_2t, match_validi = 0, 0, 0
-
     for _, r in ultime.iterrows():
         is_home = r['HomeTeam'] == squadra
         f_tot = r['FTHG'] if is_home else r['FTAG']
         h_1t = r.get('HTHG') if is_home else r.get('HTAG')
-
         if pd.notnull(h_1t):
             gol_fatti_1t += h_1t
             gol_fatti_2t += (f_tot - h_1t)
             match_validi += 1
-
-    if match_validi == 0: return 0.0, 0.0
+    if match_validi == 0:
+        return 0.0, 0.0
     tot = gol_fatti_1t + gol_fatti_2t
-    if tot == 0: return 0.0, 0.0
+    if tot == 0:
+        return 0.0, 0.0
+    return round((gol_fatti_1t / tot * 100), 1), round((gol_fatti_2t / tot * 100), 1)
 
-    perc_1t = round((gol_fatti_1t / tot * 100), 1)
-    perc_2t = round((gol_fatti_2t / tot * 100), 1)
-    return perc_1t, perc_2t
 
 def analizza_h2h(df_giocate, casa, fuori):
     storico = df_giocate[
         ((df_giocate['HomeTeam'] == casa) & (df_giocate['AwayTeam'] == fuori)) |
         ((df_giocate['HomeTeam'] == fuori) & (df_giocate['AwayTeam'] == casa))
     ].tail(5)
-
-    if storico.empty: return 1.0, 1.0, "Nessun precedente recente"
-
+    if storico.empty:
+        return 1.0, 1.0, "Nessun precedente recente"
     punti_casa = 0
     gol_casa, gol_fuori = 0, 0
-
     for _, r in storico.iterrows():
         if r['HomeTeam'] == casa:
             gol_casa += r['FTHG']
             gol_fuori += r['FTAG']
-            if r['FTHG'] > r['FTAG']: punti_casa += 3
-            elif r['FTHG'] == r['FTAG']: punti_casa += 1
+            if r['FTHG'] > r['FTAG']:
+                punti_casa += 3
+            elif r['FTHG'] == r['FTAG']:
+                punti_casa += 1
         else:
             gol_casa += r['FTAG']
             gol_fuori += r['FTHG']
-            if r['FTAG'] > r['FTHG']: punti_casa += 3
-            elif r['FTAG'] == r['FTHG']: punti_casa += 1
-
+            if r['FTAG'] > r['FTHG']:
+                punti_casa += 3
+            elif r['FTAG'] == r['FTHG']:
+                punti_casa += 1
     win_rate = punti_casa / (len(storico) * 3)
     bonus_h2h_casa = round(0.9 + (win_rate * 0.2), 2)
-    bonus_h2h_fuori = round(2.0 - bonus_h2h_casa, 2)
+    return bonus_h2h_casa, round(2.0 - bonus_h2h_casa, 2), f"Ultimi {len(storico)} match: {punti_casa} pt fatti dal team casa"
 
-    testo_h2h = f"Ultimi {len(storico)} match: {punti_casa} pt fatti dal team casa"
-    return bonus_h2h_casa, bonus_h2h_fuori, testo_h2h
 
 def get_stats(team, is_home_side, df_giocate):
     if 'Date' in df_giocate.columns:
         df_giocate = df_giocate.copy()
         df_giocate['Date'] = pd.to_datetime(df_giocate['Date'], utc=True, errors='coerce')
-        
         df_giocate = df_giocate.sort_values('Date')
-        t = df_giocate[(df_giocate['HomeTeam'] == team) | (df_giocate['AwayTeam'] == team)].tail(15)
+    t = df_giocate[(df_giocate['HomeTeam'] == team) | (df_giocate['AwayTeam'] == team)].tail(15)
+    if t.empty:
+        return 1.2, 1.2
 
-    if t.empty: return 1.2, 1.2
-
-    gf_list = t.apply(lambda r: r['FTHG'] if r['HomeTeam']==team else r['FTAG'], axis=1).tolist()
-    gs_list = t.apply(lambda r: r['FTAG'] if r['HomeTeam']==team else r['FTHG'], axis=1).tolist()
-
+    gf_list = t.apply(lambda r: r['FTHG'] if r['HomeTeam'] == team else r['FTAG'], axis=1).tolist()
+    gs_list = t.apply(lambda r: r['FTAG'] if r['HomeTeam'] == team else r['FTHG'], axis=1).tolist()
     gf_all = applica_filtro_gaussiano(gf_list, sigma=5.0)
     gs_all = applica_filtro_gaussiano(gs_list, sigma=5.0)
 
     stats_condizione = t[t['HomeTeam'] == team] if is_home_side else t[t['AwayTeam'] == team]
-
     if not stats_condizione.empty and len(stats_condizione) >= 3:
-        gf_cond_list = (stats_condizione['FTHG'] if is_home_side else stats_condizione['FTAG']).tolist()
-        gs_cond_list = (stats_condizione['FTAG'] if is_home_side else stats_condizione['FTHG']).tolist()
-
-        gf_cond = applica_filtro_gaussiano(gf_cond_list, sigma=3.0)
-        gs_cond = applica_filtro_gaussiano(gs_cond_list, sigma=3.0)
-
+        gf_cond = applica_filtro_gaussiano((stats_condizione['FTHG'] if is_home_side else stats_condizione['FTAG']).tolist(), sigma=3.0)
+        gs_cond = applica_filtro_gaussiano((stats_condizione['FTAG'] if is_home_side else stats_condizione['FTHG']).tolist(), sigma=3.0)
         gf = (gf_cond * 0.7) + (gf_all * 0.3)
         gs = (gs_cond * 0.7) + (gs_all * 0.3)
     else:
         gf, gs = gf_all, gs_all
-
     return max(0.5, gf), max(0.5, gs)
+
 
 MERCATI_STATISTICHE = [
     '1X2', '1X2 1°T', 'Esito HT/FT',
@@ -1422,6 +1422,7 @@ MERCATI_STATISTICHE = [
     'RE 1°T', 'Top 3 HT/FT', 'MPG (Top 2)', 'MUG (Top 2)'
 ]
 
+
 def valuta_mercati_riga(row, h, a, ph, pa, real_htft):
     return {
         '1X2': check_1x2(row['1X2'], h, a),
@@ -1429,7 +1430,7 @@ def valuta_mercati_riga(row, h, a, ph, pa, real_htft):
         'Esito HT/FT': str(row.get('Esito HT/FT', 'N/D')).replace("/", "-") == real_htft,
         'U/O 2.5': check_uo(row['U/O 2.5'], h, a),
         'G/NG': check_gng(row['G/NG'], h, a),
-        'SGF': check_in_list(row['SGF'], h+a),
+        'SGF': check_in_list(row['SGF'], h + a),
         'SGC (Casa)': check_in_list(row['SGC'], h),
         'SGO (Ospite)': check_in_list(row['SGO'], a),
         'RE Finali': check_in_list(row['Top 6 RE Finali'], row['Risultato_Reale']),
@@ -1439,95 +1440,10 @@ def valuta_mercati_riga(row, h, a, ph, pa, real_htft):
         'MUG (Top 2)': check_mug_top2(row.get('MUG Top 2', 'N/D'), h, a, ph, pa),
     }
 
-def analizza_performance_campionato(camp_filtro, solo_gold=False):
-    if not os.path.exists(FILE_DB_PRONOSTICI):
-        st.warning("Cronologia pronostici non trovata.")
-        return
 
-    try:
-        df_cron = pd.read_csv(FILE_DB_PRONOSTICI)
-
-        if 'League' not in df_cron.columns:
-            st.error("Il database non contiene la colonna 'League'. Prova a fare una nuova analisi per rigenerare il file correttamente.")
-            return
-
-        df_v = df_cron[
-            df_cron['Risultato_Reale'].notna() &
-            df_cron['PT_Reale'].notna() &
-            (df_cron['Risultato_Reale'].astype(str).str.strip() != "N/D") &
-            (df_cron['PT_Reale'].astype(str).str.strip() != "N/D")
-        ].copy()
-
-        if solo_gold and 'Categoria' in df_v.columns:
-            df_v = df_v[df_v['Categoria'] == '🏆 GOLD']
-
-        if camp_filtro != 'TUTTI':
-            df_v = df_v[df_v['League'] == camp_filtro]
-
-        if df_v.empty:
-            st.info(f"Nessun match con dati completi trovato per {camp_filtro}.")
-            return
-
-        match_contati = len(df_v)
-        st.success(f"Analisi completata su {match_contati} match per {camp_filtro}")
-        st.caption("ℹ️ MPG (Top 2) e MUG (Top 2) vengono verificati sulla coerenza tra la presenza di gol nel 1°/2° tempo e le fasce predette.")
-
-        stats = {k: [0, 0] for k in MERCATI_STATISTICHE}
-
-        for _, row in df_v.iterrows():
-            try:
-                h, a = map(int, str(row['Risultato_Reale']).split('-'))
-                ph, pa = map(int, str(row['PT_Reale']).split('-'))
-                real_1t = "1" if ph > pa else ("2" if pa > ph else "X")
-                real_ft = "1" if h > a else ("2" if a > h else "X")
-                real_htft = f"{real_1t}-{real_ft}"
-
-                esiti = valuta_mercati_riga(row, h, a, ph, pa, real_htft)
-                for mercato, preso in esiti.items():
-                    stats[mercato][1] += 1
-                    if preso:
-                        stats[mercato][0] += 1
-            except Exception:
-                continue
-
-        st.subheader(f"📊 Precisione modello: {camp_filtro}")
-        keys = list(stats.keys())
-        for i in range(0, len(keys), 3):
-            cols = st.columns(3)
-            for j in range(3):
-                if i + j < len(keys):
-                    market = keys[i+j]
-                    v = stats[market]
-                    if v[1] > 0:
-                        wr = v[0] / v[1]
-                        is_gold = wr >= 0.75
-                        with cols[j]:
-                            st.metric(market, f"{wr:.1%}", f"{v[0]}/{v[1]}", delta_color="normal" if not is_gold else "inverse")
-                            if is_gold: st.markdown("🏆 **SOGLIA GOLD**")
-
-        st.divider()
-        st.write("### 📈 Precisione per Pronostico")
-        win_rates = [v[0]/v[1] if v[1]>0 else 0 for v in stats.values()]
-        colori = ["#FFD700" if wr >= 0.75 else "#4A90E2" for wr in win_rates]
-
-        chart_data = pd.DataFrame({
-            'Mercato': list(stats.keys()),
-            'Win Rate': win_rates,
-            'Colore': colori
-        })
-        st.bar_chart(chart_data, x='Mercato', y='Win Rate', color='Colore')
-
-    except Exception as e:
-        st.error(f"Errore analisi: {e}")
-
-def _mostra_blocco_statistiche(df_sub, titolo):
-    """Calcola e mostra metriche + grafico a barre per un sottoinsieme di match."""
-    if df_sub.empty:
-        st.info(f"Nessun match disponibile per: **{titolo}**")
-        return
-
+def _calcola_stats_mercati(df_sub):
     stats = {k: [0, 0] for k in MERCATI_STATISTICHE}
-
+    valid_matches = 0
     for _, row in df_sub.iterrows():
         try:
             h, a = map(int, str(row['Risultato_Reale']).split('-'))
@@ -1535,16 +1451,114 @@ def _mostra_blocco_statistiche(df_sub, titolo):
             real_1t = "1" if ph > pa else ("2" if pa > ph else "X")
             real_ft = "1" if h > a else ("2" if a > h else "X")
             real_htft = f"{real_1t}-{real_ft}"
-
             esiti = valuta_mercati_riga(row, h, a, ph, pa, real_htft)
+            valid_matches += 1
             for mercato, preso in esiti.items():
                 stats[mercato][1] += 1
                 if preso:
                     stats[mercato][0] += 1
         except Exception:
             continue
+    return stats, valid_matches
 
-    st.markdown(f"#### {titolo} ({len(df_sub)} match)")
+
+def genera_pdf_statistiche_singola_pagina(titolo_report, sottotitolo, blocchi):
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=False)
+    pdf.add_page()
+
+    pdf.set_fill_color(0, 96, 156)
+    pdf.rect(0, 0, 210, 22, "F")
+    pdf.set_xy(10, 4)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Arial", "B", 13)
+    pdf.cell(0, 7, pulisci_per_pdf(f"DELPHI PREDICTOR PRO - {titolo_report}"), ln=True, align="C")
+    pdf.set_font("Arial", "", 8.5)
+    pdf.cell(0, 5, pulisci_per_pdf(f"{sottotitolo}  |  Generato: {now_roma_str('%d/%m/%Y %H:%M')}"), ln=True, align="C")
+
+    y = 25
+    margin_x = 8
+    larg_tot = 210 - 2 * margin_x
+
+    n_blocchi = max(1, len(blocchi))
+    gap_blocco = 2.5 if n_blocchi > 1 else 4.0
+    h_disponibile = 297 - y - 6 - gap_blocco * (n_blocchi - 1)
+    h_blocco = h_disponibile / n_blocchi
+
+    n_righe_grid = math.ceil(len(MERCATI_STATISTICHE) / 3)
+
+    for etichetta, df_sub in blocchi:
+        stats, n_match = _calcola_stats_mercati(df_sub)
+
+        pdf.set_fill_color(24, 34, 48)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("Arial", "B", 8.5)
+        pdf.set_xy(margin_x, y)
+        pdf.cell(larg_tot, 5.2, pulisci_per_pdf(f"  {etichetta}  ({n_match} match)"), fill=True, ln=True)
+
+        y_grid = y + 6.2
+        h_grid_area = max(30.0, h_blocco - 7.5)
+        cell_h = h_grid_area / n_righe_grid
+        cell_w = larg_tot / 3.0
+
+        keys = list(stats.keys())
+        for idx, market in enumerate(keys):
+            r = idx // 3
+            c = idx % 3
+            x = margin_x + c * cell_w
+            yy = y_grid + r * cell_h
+
+            v_ok, v_tot = stats[market]
+            wr = (v_ok / v_tot) if v_tot > 0 else 0.0
+            is_gold = v_tot > 0 and wr >= 0.75
+
+            if is_gold:
+                pdf.set_fill_color(255, 248, 214)
+                pdf.set_draw_color(212, 175, 55)
+            else:
+                pdf.set_fill_color(248, 250, 252)
+                pdf.set_draw_color(203, 213, 225)
+
+            pdf.rect(x + 0.5, yy + 0.4, cell_w - 1.0, max(6.0, cell_h - 1.0), "DF")
+
+            pdf.set_xy(x + 1.8, yy + 1.0)
+            pdf.set_text_color(15, 23, 42)
+            pdf.set_font("Arial", "B", 7.2)
+            label_txt = f"{market} [GOLD]" if is_gold else market
+            pdf.cell(cell_w - 3.5, 3.2, pulisci_per_pdf(label_txt))
+
+            pdf.set_xy(x + 1.8, yy + 4.3)
+            pdf.set_font("Arial", "B", 7.8)
+            val_txt = f"{wr:.1%} ({v_ok}/{v_tot})" if v_tot > 0 else "N/D"
+            pdf.cell(cell_w - 3.5, 3.4, pulisci_per_pdf(val_txt))
+
+            bar_x = x + 1.8
+            bar_y = min(yy + cell_h - 2.6, yy + 8.2)
+            bar_w = cell_w - 3.6
+            bar_h = 1.8
+            if bar_y + bar_h <= yy + cell_h - 0.8:
+                pdf.set_fill_color(226, 232, 240)
+                pdf.rect(bar_x, bar_y, bar_w, bar_h, "F")
+                if v_tot > 0:
+                    fill_w = max(0.5, bar_w * min(1.0, wr))
+                    if is_gold:
+                        pdf.set_fill_color(234, 179, 8)
+                    else:
+                        pdf.set_fill_color(59, 130, 246)
+                    pdf.rect(bar_x, bar_y, fill_w, bar_h, "F")
+
+        y += h_blocco + gap_blocco
+
+    return pdf.output(dest="S").encode("latin-1", errors="replace")
+
+
+def _mostra_blocco_statistiche(df_sub, titolo):
+    if df_sub.empty:
+        st.info(f"Nessun match disponibile per: **{titolo}**")
+        return
+
+    stats, n_match = _calcola_stats_mercati(df_sub)
+    st.markdown(f"#### {titolo} ({n_match} match)")
 
     keys = list(stats.keys())
     for i in range(0, len(keys), 3):
@@ -1578,6 +1592,40 @@ def _mostra_blocco_statistiche(df_sub, titolo):
     st.bar_chart(chart_data, x='Mercato', y='Win Rate', color='Colore')
 
 
+def analizza_performance_campionato(camp_filtro, solo_gold=False):
+    if not os.path.exists(FILE_DB_PRONOSTICI):
+        st.warning("Cronologia pronostici non trovata.")
+        return
+
+    try:
+        df_cron = pd.read_csv(FILE_DB_PRONOSTICI)
+        if 'League' not in df_cron.columns:
+            st.error("Il database non contiene la colonna 'League'. Prova a fare una nuova analisi per rigenerare il file correttamente.")
+            return
+
+        df_v = df_cron[
+            df_cron['Risultato_Reale'].notna() &
+            df_cron['PT_Reale'].notna() &
+            (df_cron['Risultato_Reale'].astype(str).str.strip() != "N/D") &
+            (df_cron['PT_Reale'].astype(str).str.strip() != "N/D")
+        ].copy()
+
+        if solo_gold and 'Categoria' in df_v.columns:
+            df_v = df_v[df_v['Categoria'] == '🏆 GOLD']
+        if camp_filtro != 'TUTTI':
+            df_v = df_v[df_v['League'] == camp_filtro]
+        if df_v.empty:
+            st.info(f"Nessun match con dati completi trovato per {camp_filtro}.")
+            return
+
+        st.success(f"Analisi completata su {len(df_v)} match per {camp_filtro}")
+        st.caption("i️ MPG (Top 2) e MUG (Top 2) vengono verificati sulla coerenza tra la presenza di gol nel 1°/2° tempo e le fasce predette.")
+        _mostra_blocco_statistiche(df_v, f"📊 Precisione modello: {camp_filtro}")
+
+    except Exception as e:
+        st.error(f"Errore analisi: {e}")
+
+
 def analizza_performance_squadra_gold(squadra_target, solo_gold=False):
     if not os.path.exists(FILE_DB_PRONOSTICI):
         st.warning("Cronologia pronostici non trovata.")
@@ -1595,32 +1643,27 @@ def analizza_performance_squadra_gold(squadra_target, solo_gold=False):
         if solo_gold and 'Categoria' in df_v.columns:
             df_v = df_v[df_v['Categoria'] == '🏆 GOLD']
 
-        # Estrai casa e fuori dalla colonna "Partita" ("SquadraA vs SquadraB")
         target_low = squadra_target.strip().lower()
         split_partita = df_v['Partita'].astype(str).str.split(' vs ', n=1, expand=True)
         if split_partita.shape[1] < 2:
             st.info("Formato colonna 'Partita' non valido.")
             return
 
-        df_v['_casa'] = split_partita[0].astype(str).str.strip().str.lower()
-        df_v['_fuori'] = split_partita[1].astype(str).str.strip().str.lower()
+        c_mask = split_partita[0].astype(str).str.strip().str.lower().str.contains(target_low, na=False)
+        a_mask = split_partita[1].astype(str).str.strip().str.lower().str.contains(target_low, na=False)
 
-        df_casa = df_v[df_v['_casa'].str.contains(target_low, na=False)].copy()
-        df_fuori = df_v[df_v['_fuori'].str.contains(target_low, na=False)].copy()
-        df_tot = df_v[df_v['_casa'].str.contains(target_low, na=False) | df_v['_fuori'].str.contains(target_low, na=False)].copy()
+        df_casa = df_v[c_mask].copy()
+        df_fuori = df_v[a_mask].copy()
+        df_tot = df_v[c_mask | a_mask].copy()
 
         if df_tot.empty:
             st.info(f"Nessun match terminato trovato per **{squadra_target}**.")
             return
 
         st.markdown(f"### 📊 Report Completo: **{squadra_target}**")
-
-        # 1. TOTALE (Casa + Trasferta)
         _mostra_blocco_statistiche(df_tot, "🌍 Totale (Casa + Trasferta)")
-
         st.divider()
 
-        # 2. SOLO CASA e SOLO TRASFERTA affiancati (o uno sotto l'altro su schermi stretti)
         col_casa, col_fuori = st.columns(2)
         with col_casa:
             _mostra_blocco_statistiche(df_casa, "🏠 Solo in Casa")
@@ -1629,6 +1672,7 @@ def analizza_performance_squadra_gold(squadra_target, solo_gold=False):
 
     except Exception as e:
         st.error(f"Errore analisi squadra: {e}")
+
 
 def trova_super_squadre(soglia=0.85, min_match=2, mercato_filtro="Tutti", solo_gold=False):
     if not os.path.exists(FILE_DB_PRONOSTICI):
@@ -1645,34 +1689,27 @@ def trova_super_squadre(soglia=0.85, min_match=2, mercato_filtro="Tutti", solo_g
         ].copy()
         if solo_gold and 'Categoria' in df_v.columns:
             df_v = df_v[df_v['Categoria'] == '🏆 GOLD']
-
         if df_v.empty:
             st.info("Nessun match terminato trovato nel database.")
             return
 
         stats_squadre = {}
-
         for _, row in df_v.iterrows():
             try:
                 partita = str(row['Partita'])
-                if ' vs ' not in partita: continue
-                casa, fuori = partita.split(' vs ')
-                casa, fuori = casa.strip(), fuori.strip()
+                if ' vs ' not in partita:
+                    continue
+                casa, fuori = [p.strip() for p in partita.split(' vs ', 1)]
                 lega = row.get('League', 'N.D.')
-
                 for team in [casa, fuori]:
                     if team not in stats_squadre:
-                        stats_squadre[team] = {
-                            'Lega': lega,
-                            'Stats': {k: [0, 0] for k in MERCATI_STATISTICHE}
-                        }
+                        stats_squadre[team] = {'Lega': lega, 'Stats': {k: [0, 0] for k in MERCATI_STATISTICHE}}
 
                 h, a = map(int, str(row['Risultato_Reale']).split('-'))
                 ph, pa = map(int, str(row['PT_Reale']).split('-'))
                 real_1t = "1" if ph > pa else ("2" if pa > ph else "X")
                 real_ft = "1" if h > a else ("2" if a > h else "X")
                 real_htft = f"{real_1t}-{real_ft}"
-
                 esiti = valuta_mercati_riga(row, h, a, ph, pa, real_htft)
 
                 for t in [casa, fuori]:
@@ -1680,7 +1717,6 @@ def trova_super_squadre(soglia=0.85, min_match=2, mercato_filtro="Tutti", solo_g
                         stats_squadre[t]['Stats'][market][1] += 1
                         if is_won:
                             stats_squadre[t]['Stats'][market][0] += 1
-
             except Exception:
                 continue
 
@@ -1690,32 +1726,23 @@ def trova_super_squadre(soglia=0.85, min_match=2, mercato_filtro="Tutti", solo_g
             for market, (v, t) in data['Stats'].items():
                 if mercato_filtro != "Tutti" and market != mercato_filtro:
                     continue
-                if t >= min_match:
-                    wr = v / t
-                    if wr >= soglia:
-                        risultati.append({
-                            'Squadra': team,
-                            'Lega': lega,
-                            'Pronostico': market,
-                            'Percentuale YTD': wr,
-                            'Presi/Totali': f"{v}/{t}"
-                        })
+                if t >= min_match and (v / t) >= soglia:
+                    risultati.append({
+                        'Squadra': team, 'Lega': lega, 'Pronostico': market,
+                        'Percentuale YTD': f"{(v / t):.1%}", 'Presi/Totali': f"{v}/{t}"
+                    })
 
         if risultati:
-            df_ris = pd.DataFrame(risultati)
-            df_ris = df_ris.sort_values(by=['Percentuale YTD', 'Squadra'], ascending=[False, True])
-            df_ris['Percentuale YTD'] = df_ris['Percentuale YTD'].apply(lambda x: f"{x:.1%}")
-
+            df_ris = pd.DataFrame(risultati).sort_values(by=['Percentuale YTD', 'Squadra'], ascending=[False, True])
             st.success(f"🎯 Trovate {len(df_ris)} combinazioni d'oro (≥ {soglia*100:.0f}%)!")
             st.dataframe(df_ris, use_container_width=True, hide_index=True)
-
             csv = df_ris.to_csv(index=False).encode('utf-8')
             st.download_button("📥 Esporta Lista Super Squadre (CSV)", data=csv, file_name=f"Delphi_Super_Squadre_{mercato_filtro.replace(' ', '_').replace('/', '')}.csv", mime="text/csv", use_container_width=True)
         else:
             st.info(f"🧊 Nessuna statistica per '{mercato_filtro}' supera la soglia dell'{soglia*100:.0f}% con almeno {min_match} match giocati a referto.")
-
     except Exception as e:
         st.error(f"Errore generazione report: {e}")
+
 
 def calcola_rho_dinamico(team_home, team_away, df_giocate):
     try:
@@ -1725,23 +1752,21 @@ def calcola_rho_dinamico(team_home, team_away, df_giocate):
             return max(-0.25, min(0.0, -abs(corr) * 0.3))
     except Exception:
         pass
-
     return -0.15
+
 
 def calcola_tasso_zero_zero(df_giocate, squadra):
     storico = df_giocate[(df_giocate['HomeTeam'] == squadra) | (df_giocate['AwayTeam'] == squadra)]
-
     if len(storico) < 5:
         return 0.0
-
     zeri = len(storico[(storico['FTHG'] == 0) & (storico['FTAG'] == 0)])
-    tasso = zeri / len(storico)
+    return round(zeri / len(storico), 2)
 
-    return round(tasso, 2)
 
 def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_id_target=None):
     if not os.path.exists(FILE_DB_CALCIO):
-        st.error("Database Calcio mancante. Aggiorna il DB"); return None
+        st.error("Database Calcio mancante. Aggiorna il DB")
+        return None
 
     df = pd.read_csv(FILE_DB_CALCIO)
     df['Date'] = pd.to_datetime(df['Date'], utc=True)
@@ -1755,20 +1780,18 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     ].sort_values(by='Date')
 
     if future_matches.empty:
-        st.warning(f"Nessun prossimo match trovato per '{nome_input}'."); return None
+        st.warning(f"Nessun prossimo match trovato per '{nome_input}'.")
+        return None
 
     if match_id_target:
         match_cercato = future_matches[future_matches['ID'].astype(str) == str(match_id_target)]
-        if not match_cercato.empty:
-            m = match_cercato.iloc[0]
-        else:
+        if match_cercato.empty:
             return None
+        m = match_cercato.iloc[0]
     else:
         m = future_matches.iloc[0]
 
-    dt_utc = m['Date']
-    dt_event_ita = dt_utc.tz_convert('Europe/Rome')
-
+    dt_event_ita = m['Date'].tz_convert('Europe/Rome')
     casa, fuori = m['HomeTeam'], m['AwayTeam']
     match_id = m.get('ID', 'N/A')
     codice_lega = m['League']
@@ -1778,18 +1801,17 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     arbitro = str(m.get('Referee', 'N.D.'))
     molt_arbitro = analizza_severita_arbitro(giocate, arbitro)
     avg_g = get_avg_goals_lega(giocate, codice_lega, fallback_df=giocate)
-    
+
     att_h, dif_h = get_stats(casa, True, giocate)
     att_a, dif_a = get_stats(fuori, False, giocate)
 
     xg_fatti_h, xg_subiti_h = ottieni_xg_understat(casa, usa_remoto=False)
     xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori, usa_remoto=False)
-
-    if xg_fatti_h is not None and xg_fatti_a is not None:
-        att_h = (att_h * 0.70) + (xg_fatti_h * 0.30)
-        dif_h = (dif_h * 0.70) + (xg_subiti_h * 0.30)
-        att_a = (att_a * 0.70) + (xg_fatti_a * 0.30)
-        dif_a = (dif_a * 0.70) + (xg_subiti_a * 0.30)
+    att_h, dif_h, att_a, dif_a = applica_blend_xg(
+        att_h, dif_h, att_a, dif_a,
+        (xg_fatti_h, xg_subiti_h), (xg_fatti_a, xg_subiti_a),
+        peso_xg=0.30
+    )
 
     xg_str_h = f"{xg_fatti_h:.2f} fatti / {xg_subiti_h:.2f} subiti (xG Cache)" if xg_fatti_h is not None else "N/D (Usa gol reali)"
     xg_str_a = f"{xg_fatti_a:.2f} fatti / {xg_subiti_a:.2f} subiti (xG Cache)" if xg_fatti_a is not None else "N/D (Usa gol reali)"
@@ -1805,48 +1827,45 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         exp_h = max(0.85, min(3.2, exp_h))
         exp_a = max(0.65, min(2.8, exp_a))
 
-    p1, px, p2, pu, pg, tot = 0,0,0,0,0,0
-    sgf, sgc, sgo = {i:0 for i in range(12)}, {i:0 for i in range(6)}, {i:0 for i in range(6)}
+    p1 = px = p2 = pu = pg = tot = 0.0
+    sgf, sgc, sgo = {i: 0.0 for i in range(12)}, {i: 0.0 for i in range(6)}, {i: 0.0 for i in range(6)}
     re_fin_grezzi = []
 
     rho = calcola_rho_dinamico(casa, fuori, giocate)
-
     tasso_00_h = calcola_tasso_zero_zero(giocate, casa)
     tasso_00_a = calcola_tasso_zero_zero(giocate, fuori)
+    zip_multiplier = 1.15 if (tasso_00_h >= 0.25 and tasso_00_a >= 0.25) else 1.0
 
-    soglia_zip = 0.25
-    zip_multiplier = 1.0
-
-    # Applica la spinta sullo 0-0 solo se ENTRAMBE le squadre hanno un alto tasso di 0-0
-    if tasso_00_h >= soglia_zip and tasso_00_a >= soglia_zip:
-        zip_multiplier = 1.15
-    
     mese_match = dt_event_ita.month
-
-    is_fine_stagione = False
-    if (nome_lega == 'Serie A Brasile' and mese_match in [11, 12]) or \
-       (nome_lega != 'Serie A Brasile' and mese_match in [4, 5]):
-        is_fine_stagione = True
+    is_fine_stagione = (
+        (nome_lega == 'Serie A Brasile' and mese_match in [11, 12]) or
+        (nome_lega != 'Serie A Brasile' and mese_match in [4, 5])
+    )
 
     for i in range(6):
         for j in range(6):
             prob = poisson_probability(i, exp_h) * poisson_probability(j, exp_a)
-            if i == 0 and j == 0: prob *= max(0, 1 - exp_h * exp_a * rho)
-            elif i == 0 and j == 1: prob *= max(0, 1 + exp_h * rho)
-            elif i == 1 and j == 0: prob *= max(0, 1 + exp_a * rho)
-            elif i == 1 and j == 1: prob *= max(0, 1 - rho)
-
             if i == 0 and j == 0:
-                prob *= zip_multiplier
+                prob *= max(0.0, 1.0 - exp_h * exp_a * rho) * zip_multiplier
+            elif i == 0 and j == 1:
+                prob *= max(0.0, 1.0 + exp_h * rho)
+            elif i == 1 and j == 0:
+                prob *= max(0.0, 1.0 + exp_a * rho)
+            elif i == 1 and j == 1:
+                prob *= max(0.0, 1.0 - rho)
 
             tot += prob
-
-            if i>j: p1+=prob
-            elif i==j: px+=prob
-            else: p2+=prob
-            if i+j < 2.5: pu+=prob
-            if i>0 and j>0: pg+=prob
-            sgf[i+j] += prob
+            if i > j:
+                p1 += prob
+            elif i == j:
+                px += prob
+            else:
+                p2 += prob
+            if i + j < 2.5:
+                pu += prob
+            if i > 0 and j > 0:
+                pg += prob
+            sgf[i + j] += prob
             sgc[i] += prob
             sgo[j] += prob
             re_fin_grezzi.append({'s': f"{i}-{j}", 'p': prob})
@@ -1861,19 +1880,22 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         re_fin = re_fin_grezzi
 
     eh1, ea1 = exp_h * 0.42, exp_a * 0.42
-    prob_1t = {'1': 0, 'X': 0, '2': 0}
+    prob_1t = {'1': 0.0, 'X': 0.0, '2': 0.0}
     re_1t_grezzi = []
-    tot_ht = 0
+    tot_ht = 0.0
     rho_ht = -0.15
 
     for i in range(4):
         for j in range(4):
             pb = poisson_probability(i, eh1) * poisson_probability(j, ea1)
-            if i == 0 and j == 0: pb *= max(0, 1 - eh1 * ea1 * rho_ht)
-            elif i == 0 and j == 1: pb *= max(0, 1 + eh1 * rho_ht)
-            elif i == 1 and j == 0: pb *= max(0, 1 + ea1 * rho_ht)
-            elif i == 1 and j == 1: pb *= max(0, 1 - rho_ht)
-
+            if i == 0 and j == 0:
+                pb *= max(0.0, 1.0 - eh1 * ea1 * rho_ht)
+            elif i == 0 and j == 1:
+                pb *= max(0.0, 1.0 + eh1 * rho_ht)
+            elif i == 1 and j == 0:
+                pb *= max(0.0, 1.0 + ea1 * rho_ht)
+            elif i == 1 and j == 1:
+                pb *= max(0.0, 1.0 - rho_ht)
             tot_ht += pb
             re_1t_grezzi.append({'s': f"{i}-{j}", 'p': pb})
             sign = "1" if i > j else ("2" if j > i else "X")
@@ -1892,7 +1914,6 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         'X': {'1': 0.15, 'X': 0.70, '2': 0.15},
         '2': {'1': 0.05, 'X': 0.40, '2': 0.55}
     }
-
     for ft in ['1', 'X', '2']:
         for ht in ['1', 'X', '2']:
             comb = f"{ht}-{ft}"
@@ -1905,16 +1926,17 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     items_htft = sorted(pf_final_dict.items(), key=lambda x: x[1], reverse=True)[:3]
     top_pf_string = ", ".join([f"{k} (Q: {stima_quota(v):.2f})" for k, v in items_htft])
 
-    if p1 >= px and p1 >= p2: d_1x2 = "1"
-    elif p2 >= p1 and p2 >= px: d_1x2 = "2"
-    else: d_1x2 = "X"
+    if p1 >= px and p1 >= p2:
+        d_1x2 = "1"
+    elif p2 >= p1 and p2 >= px:
+        d_1x2 = "2"
+    else:
+        d_1x2 = "X"
 
     d_1x2_ht = max(prob_1t, key=prob_1t.get)
     p_1t_max = prob_1t[d_1x2_ht]
-
     d_htft = f"{d_1x2_ht}/{d_1x2}"
-    chiave_htft = f"{d_1x2_ht}-{d_1x2}"
-    p_htft_max = pf_final_dict.get(chiave_htft, 0)
+    p_htft_max = pf_final_dict.get(f"{d_1x2_ht}-{d_1x2}", 0.0)
 
     d_uo = "UNDER 2.5" if pu >= 0.5 else "OVER 2.5"
     d_gng = "GOL" if pg >= 0.5 else "NOGOL"
@@ -1923,23 +1945,20 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     dist_1t_a, dist_2t_a = analizza_pericolosita_tempi(giocate, fuori)
     avg_1t = (dist_1t_h + dist_1t_a) / 2
     avg_2t = (dist_2t_h + dist_2t_a) / 2
-
-    if avg_1t == 0.0 and avg_2t == 0.0: tempo_top = "Campionato non iniziato"
-    else: tempo_top = "1° Tempo" if avg_1t > avg_2t else "2° Tempo"
+    tempo_top = "Campionato non iniziato" if (avg_1t == 0.0 and avg_2t == 0.0) else ("1° Tempo" if avg_1t > avg_2t else "2° Tempo")
 
     df_minuti = carica_minuti_in_memoria(stagione="2026", squadre_coinvolte=[casa, fuori], df_giocate=giocate)
     fatica_match = controlla_fatica(df, casa, dt_event_ita.strftime("%d/%m/%Y")) or controlla_fatica(df, fuori, dt_event_ita.strftime("%d/%m/%Y"))
     mpg_mug_res = calcola_mpg_mug_da_db(
         casa, fuori, exp_h, exp_a,
         dist_1t_h, dist_2t_h, dist_1t_a, dist_2t_a,
-        fatica=fatica_match,
-        df_minuti=df_minuti
+        fatica=fatica_match, df_minuti=df_minuti
     )
 
     def formatta_somma_con_quote(diz, limite, top_n):
         aggregato = {}
         for k, v in diz.items():
-            label = str(k) if k < limite else f">{limite-1}"
+            label = str(k) if k < limite else f">{limite - 1}"
             aggregato[label] = aggregato.get(label, 0.0) + v
         items = sorted(aggregato.items(), key=lambda x: x[1], reverse=True)[:top_n]
         return ", ".join([f"{lbl} (Q: {stima_quota(prob):.2f})" for lbl, prob in items])
@@ -1947,9 +1966,6 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     def formatta_re_con_quote(lista, top_n):
         items = sorted(lista, key=lambda x: x['p'], reverse=True)[:top_n]
         return ", ".join([f"{v['s']} (Q: {stima_quota(v['p']):.2f})" for v in items])
-
-    logo_casa = m.get('HomeCrest') if 'HomeCrest' in m else None
-    logo_fuori = m.get('AwayCrest') if 'AwayCrest' in m else None
 
     partite_giocate_casa = len(giocate[(giocate['HomeTeam'] == casa) | (giocate['AwayTeam'] == casa)])
     partite_giocate_fuori = len(giocate[(giocate['HomeTeam'] == fuori) | (giocate['AwayTeam'] == fuori)])
@@ -1966,7 +1982,6 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         'Eredivisie': '⚽ TOP: U/O 2.5 | ⛔ EVITA: Risultati Esatti (rischio goleade)',
         'Premier League': '🛑 CAMPIONATO OSTICO: Agire solo con Fiducia altissima (>70%)'
     }
-    market_advice = ADVICE_MAP.get(nome_lega, "Dati neutri per questo campionato.")
 
     return {
         "Data": dt_event_ita.strftime("%d/%m/%Y"),
@@ -1974,8 +1989,8 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         "League": nome_lega,
         "Partita": f"{casa} vs {fuori}",
         "Categoria": "🏆 GOLD" if max(p1, px, p2) >= 0.60 else "Standard",
-        "Fiducia": f"{int(max(p1,px,p2)*100)}%",
-        "Affidabilità": f"{85 + int(molt_arbitro*2)}%",
+        "Fiducia": f"{int(max(p1, px, p2) * 100)}%",
+        "Affidabilità": f"{85 + int(molt_arbitro * 2)}%",
         "1X2": d_1x2, "U/O 2.5": d_uo, "G/NG": d_gng,
         "SGF": formatta_somma_con_quote(sgf, 5, 3),
         "SGC": formatta_somma_con_quote(sgc, 3, 2),
@@ -1993,42 +2008,31 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         "arbitro": arbitro, "molt_arbitro": molt_arbitro,
         "Trend_Casa": trend_h, "Trend_Fuori": trend_a,
         "Forma_H": molt_forma_h, "Forma_A": molt_forma_a,
+        "testo_h2h": testo_h2h,
         "is_big_match": is_big_match,
-        "logo_casa": logo_casa,
-        "logo_fuori": logo_fuori,
+        "logo_casa": m.get('HomeCrest') if 'HomeCrest' in m else None,
+        "logo_fuori": m.get('AwayCrest') if 'AwayCrest' in m else None,
         "rodaggio_completato": rodaggio_completato,
-        "market_advice": market_advice,
+        "market_advice": ADVICE_MAP.get(nome_lega, "Dati neutri per questo campionato."),
         "is_fine_stagione": is_fine_stagione,
-        "1X2 1°T": d_1x2_ht,
-        "Esito HT/FT": d_htft,
-        "p_1t_max": p_1t_max,
-        "p_htft_max": p_htft_max,
-        "xg_casa": xg_str_h,
-        "xg_fuori": xg_str_a,
-        "raw_re_fin": re_fin,
-        "raw_re_1t": re_1t,
-        "raw_htft": pf_final_dict,
-        "raw_sgf": sgf,
-        "raw_sgc": sgc,
-        "raw_sgo": sgo,
-        "mpg_top3": mpg_mug_res["mpg_top3"],
-        "mug_top3": mpg_mug_res["mug_top3"],
+        "1X2 1°T": d_1x2_ht, "Esito HT/FT": d_htft,
+        "p_1t_max": p_1t_max, "p_htft_max": p_htft_max,
+        "xg_casa": xg_str_h, "xg_fuori": xg_str_a,
+        "raw_re_fin": re_fin, "raw_re_1t": re_1t, "raw_htft": pf_final_dict,
+        "raw_sgf": sgf, "raw_sgc": sgc, "raw_sgo": sgo,
+        "mpg_top3": mpg_mug_res["mpg_top3"], "mug_top3": mpg_mug_res["mug_top3"],
         "fonte_minuti": mpg_mug_res["fonte_minuti"],
-        "media_mpg_str": mpg_mug_res["media_mpg_str"],
-        "media_mug_str": mpg_mug_res["media_mug_str"],
-        "raw_mpg": mpg_mug_res["mpg_raw"],
-        "raw_mug": mpg_mug_res["mug_raw"]
+        "media_mpg_str": mpg_mug_res["media_mpg_str"], "media_mug_str": mpg_mug_res["media_mug_str"],
+        "raw_mpg": mpg_mug_res["mpg_raw"], "raw_mug": mpg_mug_res["mug_raw"]
     }
 
+
 def estrai_top_10_europa(giorni_anticipo=5, top_n=15):
-    """Restituisce i pronostici più probabili per le prime N squadre d'Europa."""
     if not os.path.exists(FILE_DB_CALCIO):
         return []
-
     df = pd.read_csv(FILE_DB_CALCIO)
     if df.empty or 'League' not in df.columns:
         return []
-
     df['Date'] = pd.to_datetime(df['Date'], utc=True)
     today = pd.Timestamp.now(tz='UTC').normalize()
     limite = today + pd.Timedelta(days=giorni_anticipo)
@@ -2039,14 +2043,12 @@ def estrai_top_10_europa(giorni_anticipo=5, top_n=15):
         (df['Date'].dt.normalize() >= today) &
         (df['Date'].dt.normalize() <= limite)
     ].sort_values(by='Date')
-
     if matches_eu.empty:
         return []
 
     giocate = df[df['Status'] == 'FINISHED'].copy()
     squadre_eu = sorted(set(matches_eu['HomeTeam'].dropna()).union(set(matches_eu['AwayTeam'].dropna())))
     df_minuti = carica_minuti_in_memoria(stagione="2026", squadre_coinvolte=squadre_eu, df_giocate=giocate)
-
     migliori_per_squadra = {}
 
     for _, m in matches_eu.iterrows():
@@ -2059,24 +2061,22 @@ def estrai_top_10_europa(giorni_anticipo=5, top_n=15):
 
         xg_fatti_h, xg_subiti_h = ottieni_xg_understat(casa, usa_remoto=False)
         xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori, usa_remoto=False)
-        if xg_fatti_h is not None and xg_fatti_a is not None:
-            att_h = (att_h * 0.70) + (xg_fatti_h * 0.30)
-            dif_h = (dif_h * 0.70) + (xg_subiti_h * 0.30)
-            att_a = (att_a * 0.70) + (xg_fatti_a * 0.30)
-            dif_a = (dif_a * 0.70) + (xg_subiti_a * 0.30)
+        att_h, dif_h, att_a, dif_a = applica_blend_xg(
+            att_h, dif_h, att_a, dif_a,
+            (xg_fatti_h, xg_subiti_h), (xg_fatti_a, xg_subiti_a),
+            peso_xg=0.30
+        )
 
         _, molt_h = calcola_trend_forma(giocate, casa)
         _, molt_a = calcola_trend_forma(giocate, fuori)
         m_h2h_h, m_h2h_a, _ = analizza_h2h(giocate, casa, fuori)
         molt_arb = analizza_severita_arbitro(giocate, str(m.get('Referee', 'N.D.')))
-        
         avg_g = get_avg_goals_lega(giocate, m['League'], fallback_df=giocate)
+
         exp_h = max(0.05, (att_h * dif_a / avg_g) * molt_h * (2 - molt_arb) * m_h2h_h)
         exp_a = max(0.05, (att_a * dif_h / avg_g) * molt_a * (2 - molt_arb) * m_h2h_a)
         rho = calcola_rho_dinamico(casa, fuori, giocate)
-        tasso_00_h = calcola_tasso_zero_zero(giocate, casa)
-        tasso_00_a = calcola_tasso_zero_zero(giocate, fuori)
-        zip_mult = 1.15 if (tasso_00_h >= 0.25 and tasso_00_a >= 0.25) else 1.0
+        zip_mult = 1.15 if (calcola_tasso_zero_zero(giocate, casa) >= 0.25 and calcola_tasso_zero_zero(giocate, fuori) >= 0.25) else 1.0
 
         p1 = px = p2 = pu = pg = tot = 0.0
         sgc = {i: 0.0 for i in range(6)}
@@ -2093,112 +2093,66 @@ def estrai_top_10_europa(giorni_anticipo=5, top_n=15):
                     prob *= max(0.0, 1.0 + exp_a * rho)
                 elif i == 1 and j == 1:
                     prob *= max(0.0, 1.0 - rho)
-
                 tot += prob
-                if i > j:
-                    p1 += prob
-                elif i == j:
-                    px += prob
-                else:
-                    p2 += prob
-
-                if i + j < 2.5:
-                    pu += prob
-                if i > 0 and j > 0:
-                    pg += prob
-
+                if i > j: p1 += prob
+                elif i == j: px += prob
+                else: p2 += prob
+                if i + j < 2.5: pu += prob
+                if i > 0 and j > 0: pg += prob
                 sgc[i] += prob
                 sgo[j] += prob
 
         if tot <= 0:
             continue
-
-        p1 /= tot
-        px /= tot
-        p2 /= tot
-        pu /= tot
-        pg /= tot
+        p1 /= tot; px /= tot; p2 /= tot; pu /= tot; pg /= tot
         p_over = max(0.0, 1.0 - pu)
         p_nogol = max(0.0, 1.0 - pg)
-
-        for k in sgc:
-            sgc[k] /= tot
-        for k in sgo:
-            sgo[k] /= tot
-
-        p_sgc_gt2 = sum(v for k, v in sgc.items() if k > 2)
-        p_sgo_gt2 = sum(v for k, v in sgo.items() if k > 2)
+        p_sgc_gt2 = sum(v / tot for k, v in sgc.items() if k > 2)
+        p_sgo_gt2 = sum(v / tot for k, v in sgo.items() if k > 2)
 
         d_1t_h, d_2t_h = analizza_pericolosita_tempi(giocate, casa)
         d_1t_a, d_2t_a = analizza_pericolosita_tempi(giocate, fuori)
         fatica_r = controlla_fatica(df, casa, dt_ita.strftime("%d/%m/%Y")) or controlla_fatica(df, fuori, dt_ita.strftime("%d/%m/%Y"))
-        mpg_mug_r = calcola_mpg_mug_da_db(
-            casa, fuori, exp_h, exp_a,
-            d_1t_h, d_2t_h, d_1t_a, d_2t_a,
-            fatica=fatica_r,
-            df_minuti=df_minuti
-        )
-
+        mpg_mug_r = calcola_mpg_mug_da_db(casa, fuori, exp_h, exp_a, d_1t_h, d_2t_h, d_1t_a, d_2t_a, fatica=fatica_r, df_minuti=df_minuti)
         top_mpg_lbl, top_mpg_p = sorted(mpg_mug_r["mpg_raw"].items(), key=lambda x: x[1], reverse=True)[0]
         top_mug_lbl, top_mug_p = sorted(mpg_mug_r["mug_raw"].items(), key=lambda x: x[1], reverse=True)[0]
 
         candidati_casa = [
-            (f"{casa} 1", p1),
-            (f"{casa} Over 2.5", p_over),
-            (f"{casa} Under 2.5", pu),
-            (f"{casa} Gol", pg),
-            (f"{casa} NoGol", p_nogol),
-            (f"{casa} SGC > 2", p_sgc_gt2),
-            (f"{casa} MPG {top_mpg_lbl}", top_mpg_p),
-            (f"{casa} MUG {top_mug_lbl}", top_mug_p),
+            (f"{casa} 1", p1), (f"{casa} Over 2.5", p_over), (f"{casa} Under 2.5", pu),
+            (f"{casa} Gol", pg), (f"{casa} NoGol", p_nogol), (f"{casa} SGC > 2", p_sgc_gt2),
+            (f"{casa} MPG {top_mpg_lbl}", top_mpg_p), (f"{casa} MUG {top_mug_lbl}", top_mug_p),
         ]
-
         candidati_fuori = [
-            (f"{fuori} 2", p2),
-            (f"{fuori} Over 2.5", p_over),
-            (f"{fuori} Under 2.5", pu),
-            (f"{fuori} Gol", pg),
-            (f"{fuori} NoGol", p_nogol),
-            (f"{fuori} SGO > 2", p_sgo_gt2),
-            (f"{fuori} MPG {top_mpg_lbl}", top_mpg_p),
-            (f"{fuori} MUG {top_mug_lbl}", top_mug_p),
+            (f"{fuori} 2", p2), (f"{fuori} Over 2.5", p_over), (f"{fuori} Under 2.5", pu),
+            (f"{fuori} Gol", pg), (f"{fuori} NoGol", p_nogol), (f"{fuori} SGO > 2", p_sgo_gt2),
+            (f"{fuori} MPG {top_mpg_lbl}", top_mpg_p), (f"{fuori} MUG {top_mug_lbl}", top_mug_p),
         ]
 
         for sq, cands in [(casa, candidati_casa), (fuori, candidati_fuori)]:
             best_label, best_prob = max(cands, key=lambda item: item[1])
             record = {
-                "Squadra": sq,
-                "Pronostico": best_label,
-                "Prob_Num": best_prob,
-                "Probabilità": f"{best_prob:.1%}",
-                "Quota Stimata": stima_quota(best_prob),
-                "Partita": f"{casa} vs {fuori}",
-                "Lega": nome_lega,
-                "Data": dt_ita.strftime("%d/%m/%Y"),
-                "Ora": dt_ita.strftime("%H:%M"),
+                "Squadra": sq, "Pronostico": best_label, "Prob_Num": best_prob,
+                "Probabilità": f"{best_prob:.1%}", "Quota Stimata": stima_quota(best_prob),
+                "Partita": f"{casa} vs {fuori}", "Lega": nome_lega,
+                "Data": dt_ita.strftime("%d/%m/%Y"), "Ora": dt_ita.strftime("%H:%M"),
             }
             if sq not in migliori_per_squadra or best_prob > migliori_per_squadra[sq]["Prob_Num"]:
                 migliori_per_squadra[sq] = record
 
     ordinati = sorted(migliori_per_squadra.values(), key=lambda x: x["Prob_Num"], reverse=True)[:top_n]
-    righe_finali = []
-    for idx, item in enumerate(ordinati, start=1):
-        righe_finali.append({
-            "#": idx,
-            "Squadra": item["Squadra"],
-            "Pronostico": item["Pronostico"],
-            "Probabilità": item["Probabilità"],
-            "Quota Stimata": item["Quota Stimata"],
-            "Partita": item["Partita"],
-            "Lega": item["Lega"],
-            "Data": item["Data"],
-            "Ora": item["Ora"],
-        })
-    return righe_finali
+    return [
+        {
+            "#": idx, "Squadra": item["Squadra"], "Pronostico": item["Pronostico"],
+            "Probabilità": item["Probabilità"], "Quota Stimata": item["Quota Stimata"],
+            "Partita": item["Partita"], "Lega": item["Lega"], "Data": item["Data"], "Ora": item["Ora"],
+        }
+        for idx, item in enumerate(ordinati, start=1)
+    ]
+
 
 def scansiona_segnali_gold(giorni_anticipo=3):
-    if not os.path.exists(FILE_DB_CALCIO): return []
-
+    if not os.path.exists(FILE_DB_CALCIO):
+        return []
     df = pd.read_csv(FILE_DB_CALCIO)
     df['Date'] = pd.to_datetime(df['Date'], utc=True)
     today = pd.Timestamp.now(tz='UTC').normalize()
@@ -2211,8 +2165,8 @@ def scansiona_segnali_gold(giorni_anticipo=3):
         (df['Date'].dt.normalize() >= today) &
         (df['Date'].dt.normalize() <= limite_futuro)
     ]
-
-    if matches_target.empty: return []
+    if matches_target.empty:
+        return []
 
     giocate = df[df['Status'] == 'FINISHED'].copy()
     squadre_radar = sorted(set(matches_target['HomeTeam'].dropna()).union(set(matches_target['AwayTeam'].dropna())))
@@ -2229,39 +2183,37 @@ def scansiona_segnali_gold(giorni_anticipo=3):
 
         xg_fatti_h, xg_subiti_h = ottieni_xg_understat(casa, usa_remoto=False)
         xg_fatti_a, xg_subiti_a = ottieni_xg_understat(fuori, usa_remoto=False)
-        if xg_fatti_h is not None and xg_fatti_a is not None:
-            att_h = (att_h * 0.70) + (xg_fatti_h * 0.30)
-            dif_h = (dif_h * 0.70) + (xg_subiti_h * 0.30)
-            att_a = (att_a * 0.70) + (xg_fatti_a * 0.30)
-            dif_a = (dif_a * 0.70) + (xg_subiti_a * 0.30)
+        att_h, dif_h, att_a, dif_a = applica_blend_xg(
+            att_h, dif_h, att_a, dif_a,
+            (xg_fatti_h, xg_subiti_h), (xg_fatti_a, xg_subiti_a),
+            peso_xg=0.30
+        )
 
-        trend_h, molt_h = calcola_trend_forma(giocate, casa)
-        trend_a, molt_a = calcola_trend_forma(giocate, fuori)
+        _, molt_h = calcola_trend_forma(giocate, casa)
+        _, molt_a = calcola_trend_forma(giocate, fuori)
         m_h2h_h, m_h2h_a, _ = analizza_h2h(giocate, casa, fuori)
         molt_arb = analizza_severita_arbitro(giocate, str(m.get('Referee', 'N.D.')))
 
         exp_h = (att_h * dif_a / avg_g) * molt_h * (2 - molt_arb) * m_h2h_h
         exp_a = (att_a * dif_h / avg_g) * molt_a * (2 - molt_arb) * m_h2h_a
 
-        p1, px, p2, tot = 0, 0, 0, 0
+        p1 = px = p2 = tot = 0.0
         re_fin_grezzi = []
         rho = calcola_rho_dinamico(casa, fuori, giocate)
-
         data_ora_ita = m['Date'].tz_convert('Europe/Rome')
         mese_match = data_ora_ita.month
-        penalita_fine_stagione = 0.0
-        if (nome_lega_radar == 'Serie A Brasile' and mese_match in [11, 12]) or \
-           (nome_lega_radar != 'Serie A Brasile' and mese_match in [4, 5]):
-            penalita_fine_stagione = 0.05
+        penalita_fine_stagione = 0.05 if (
+            (nome_lega_radar == 'Serie A Brasile' and mese_match in [11, 12]) or
+            (nome_lega_radar != 'Serie A Brasile' and mese_match in [4, 5])
+        ) else 0.0
 
         for i in range(6):
             for j in range(6):
                 prob = poisson_probability(i, exp_h) * poisson_probability(j, exp_a)
-                if i == 0 and j == 0: prob *= max(0, 1 - exp_h * exp_a * rho)
-                elif i == 0 and j == 1: prob *= max(0, 1 + exp_h * rho)
-                elif i == 1 and j == 0: prob *= max(0, 1 + exp_a * rho)
-                elif i == 1 and j == 1: prob *= max(0, 1 - rho)
-
+                if i == 0 and j == 0: prob *= max(0.0, 1.0 - exp_h * exp_a * rho)
+                elif i == 0 and j == 1: prob *= max(0.0, 1.0 + exp_h * rho)
+                elif i == 1 and j == 0: prob *= max(0.0, 1.0 + exp_a * rho)
+                elif i == 1 and j == 1: prob *= max(0.0, 1.0 - rho)
                 tot += prob
                 if i > j: p1 += prob
                 elif i == j: px += prob
@@ -2275,33 +2227,23 @@ def scansiona_segnali_gold(giorni_anticipo=3):
             re_fin = re_fin_grezzi
 
         fiducia_max = max(p1, px, p2) - penalita_fine_stagione
-
         if fiducia_max >= 0.85:
             top_6_re = sorted(re_fin, key=lambda x: x['p'], reverse=True)[:6]
             stringa_re = ", ".join([f"{v['s']} (Q: {stima_quota(v['p']):.2f})" for v in top_6_re])
-
             d_1t_h, d_2t_h = analizza_pericolosita_tempi(giocate, casa)
             d_1t_a, d_2t_a = analizza_pericolosita_tempi(giocate, fuori)
             fatica_r = controlla_fatica(df, casa, data_ora_ita.strftime("%d/%m/%Y")) or controlla_fatica(df, fuori, data_ora_ita.strftime("%d/%m/%Y"))
-            mpg_mug_r = calcola_mpg_mug_da_db(
-                casa, fuori, exp_h, exp_a,
-                d_1t_h, d_2t_h, d_1t_a, d_2t_a,
-                fatica=fatica_r,
-                df_minuti=df_minuti
-            )
-
+            mpg_mug_r = calcola_mpg_mug_da_db(casa, fuori, exp_h, exp_a, d_1t_h, d_2t_h, d_1t_a, d_2t_a, fatica=fatica_r, df_minuti=df_minuti)
             segnali.append({
-                'Data': data_ora_ita.strftime("%d/%m"),
-                'Ora': data_ora_ita.strftime("%H:%M"),
-                'Lega': nome_lega_radar,
-                'Partita': f"{casa} vs {fuori}",
-                'Fiducia': f"{int(fiducia_max*100)}%",
-                'Top 2 MPG': mpg_mug_r["mpg_top2"],
-                'Top 2 MUG': mpg_mug_r["mug_top2"],
+                'Data': data_ora_ita.strftime("%d/%m"), 'Ora': data_ora_ita.strftime("%H:%M"),
+                'Lega': nome_lega_radar, 'Partita': f"{casa} vs {fuori}",
+                'Fiducia': f"{int(fiducia_max * 100)}%",
+                'Top 2 MPG': mpg_mug_r["mpg_top2"], 'Top 2 MUG': mpg_mug_r["mug_top2"],
                 'Top 6 RE': stringa_re
             })
 
     return sorted(segnali, key=lambda x: (x['Data'], x['Ora']))
+
 
 def highlight_winners(row):
     colors = [''] * len(row)
@@ -2310,24 +2252,22 @@ def highlight_winners(row):
     try:
         h, a = map(int, str(row['Risultato_Reale']).split('-'))
         ph, pa = map(int, str(row['PT_Reale']).split('-'))
-
         real_1t_sign = "1" if ph > pa else ("2" if pa > ph else "X")
         real_ft_sign = "1" if h > a else ("2" if a > h else "X")
         real_htft = f"{real_1t_sign}-{real_ft_sign}"
         green = 'background-color: #d4edda; color: #155724; font-weight: bold'
         cols_list = list(row.index)
-
         checks = [
             ('1X2', lambda: check_1x2(row['1X2'], h, a)),
             ('1X2 1°T', lambda: check_1x2(row.get('1X2 1°T', 'N/D'), ph, pa)),
             ('Esito HT/FT', lambda: str(row.get('Esito HT/FT', 'N/D')).replace("/", "-") == real_htft),
             ('U/O 2.5', lambda: check_uo(row['U/O 2.5'], h, a)),
             ('G/NG', lambda: check_gng(row['G/NG'], h, a)),
-            ('SGF', lambda: check_in_list(row['SGF'], h+a)),
+            ('SGF', lambda: check_in_list(row['SGF'], h + a)),
             ('SGC', lambda: check_in_list(row['SGC'], h)),
             ('SGO', lambda: check_in_list(row['SGO'], a)),
             ('Top 6 RE Finali', lambda: check_in_list(row['Top 6 RE Finali'], row['Risultato_Reale'])),
-            ('Top 3 RE 1°T', lambda: check_in_list(row['Top 3 RE 1°T'], f"{ph}-{pa}")),            
+            ('Top 3 RE 1°T', lambda: check_in_list(row['Top 3 RE 1°T'], f"{ph}-{pa}")),
             ('Top 3 HT/FT', lambda: check_in_list(row['Top 3 HT/FT'], real_htft)),
             ('MPG Top 2', lambda: check_mpg_top2(row.get('MPG Top 2', 'N/D'), h, a, ph, pa)),
             ('MUG Top 2', lambda: check_mug_top2(row.get('MUG Top 2', 'N/D'), h, a, ph, pa))
@@ -2339,9 +2279,9 @@ def highlight_winners(row):
         pass
     return colors
 
+
 # --- 7. MAIN ---
 tab1, tab2, tab3, tab4 = st.tabs(["🎯 **Analisi**", "📜 **Cronologia**", "📊 **Statistiche**", "⚙️ **Database**"])
-
 
 with tab1:
     st.header("🚀 Radar Segnali Gold")
@@ -2356,22 +2296,16 @@ with tab1:
     if radar_attivo:
         with st.spinner(f"Scansione matematica dei prossimi {giorni_radar} giorni in corso..."):
             segnali_trovati = scansiona_segnali_gold(giorni_radar)
-
         if segnali_trovati:
             st.success(f"🎯 Trovate {len(segnali_trovati)} opportunità ad altissima affidabilità nei prossimi {giorni_radar} giorni!")
             df_segnali = pd.DataFrame(segnali_trovati)
             st.dataframe(df_segnali, use_container_width=True, hide_index=True)
-
             csv_segnali = df_segnali.to_csv(index=False).encode('utf-8')
             data_creazione = date.today().strftime("%Y-%m-%d")
             nome_file_export = f"Delphi_Gold_{data_creazione}_Prossimi_{giorni_radar}gg.csv"
-
             st.download_button(
-                label="📥 Esporta Segnali (CSV)",
-                data=csv_segnali,
-                file_name=nome_file_export,
-                mime="text/csv",
-                use_container_width=True
+                label="📥 Esporta Segnali (CSV)", data=csv_segnali,
+                file_name=nome_file_export, mime="text/csv", use_container_width=True
             )
         else:
             st.info(f"🧊 Il palinsesto dei prossimi {giorni_radar} giorni non presenta match >85% nei campionati Gold.")
@@ -2379,7 +2313,6 @@ with tab1:
     st.divider()
     st.subheader("🌍 Top 15 Europa (Pronostici Più Probabili)")
     st.caption("Seleziona i 15 pronostici più probabili tra le squadre europee in programma nei prossimi giorni.")
-
     col_eu1, col_eu2 = st.columns([1, 2])
     with col_eu1:
         giorni_top15_eu = st.slider("Finestra temporale Top 15 Europa (giorni)", min_value=1, max_value=10, value=5, key="top15_eu_giorni")
@@ -2395,20 +2328,17 @@ with tab1:
         if top15_eu:
             df_top15_eu = pd.DataFrame(top15_eu)
             st.dataframe(df_top15_eu, use_container_width=True, hide_index=True)
-            csv_top15_eu = df_top15_eu.to_csv(index=False).encode('utf-8')
             st.download_button(
                 label="📥 Esporta Top 15 Europa (CSV)",
-                data=csv_top15_eu,
+                data=df_top15_eu.to_csv(index=False).encode('utf-8'),
                 file_name=f"Delphi_Top15_Europa_{date.today()}.csv",
-                mime="text/csv",
-                use_container_width=True
+                mime="text/csv", use_container_width=True
             )
         else:
             st.info("Nessun match europeo trovato nella finestra selezionata. Aggiorna il DB Calcio o amplia i giorni.")
 
     st.divider()
     st.header("🎯 Analisi Singolo Match")
-
     sq = st.text_input("🔍 Inserisci Squadra")
 
     if 'dati_acquisiti' not in st.session_state: st.session_state['dati_acquisiti'] = False
@@ -2431,26 +2361,22 @@ with tab1:
 
     if st.session_state.get('dati_acquisiti'):
         d = st.session_state['dati_temp']
-        d_temp = d
         st.success(f"✅ Dati acquisiti per {d['Partita']}")
-
-        search_query = f"**Formazione {sq} nella partita del {d_temp['Data']}**"
+        search_query = f"**Formazione {sq} nella partita del {d['Data']}**"
         google_news_url = f"https://www.google.com/search?q={search_query.replace(' ', '+')}&tbm=nws"
-        st.markdown(f"👉 [**Controlla Formazione e Assenti per il {d_temp['Data']}**]({google_news_url})")
+        st.markdown(f"👉 [**Controlla Formazione e Assenti per il {d['Data']}**]({google_news_url})")
 
         st.divider()
         st.info("Regola la potenza offensiva se mancano giocatori chiave")
-
         col_p1, col_p2 = st.columns(2)
         with col_p1:
-            pen_h = st.select_slider(f"**Potenza Attacco Squadra Casa**", options=[0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0], value=1.0)
+            pen_h = st.select_slider("**Potenza Attacco Squadra Casa**", options=[0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0], value=1.0)
             is_big_match = st.toggle("🔥🔥🔥 Filtro Big Match/Derby 🔥🔥🔥")
         with col_p2:
-            pen_a = st.select_slider(f"**Potenza Attacco Squadra Ospite**", options=[0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0], value=1.0)
+            pen_a = st.select_slider("**Potenza Attacco Squadra Ospite**", options=[0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0], value=1.0)
 
         if st.button("🎯 Genera Pronostico", type="primary", use_container_width=True):
-            risultati = esegui_analisi(sq, pen_h, pen_a, is_big_match)
-            st.session_state['pronostico_corrente'] = risultati
+            st.session_state['pronostico_corrente'] = esegui_analisi(sq, pen_h, pen_a, is_big_match)
             st.rerun()
 
         if st.session_state.get('pronostico_corrente'):
@@ -2458,7 +2384,7 @@ with tab1:
             df_calcio = pd.read_csv(FILE_DB_CALCIO)
             casa_nome, fuori_nome = d['casa_nome'], d['fuori_nome']
 
-            col_logo_casa, col_logo_fuori, col_vuota = st.columns([1, 1, 3])
+            col_logo_casa, col_logo_fuori, _ = st.columns([1, 1, 3])
             with col_logo_casa:
                 if d.get('logo_casa'):
                     st.image(d['logo_casa'], width=120)
@@ -2478,7 +2404,6 @@ with tab1:
                 st.error("⚠️ **ATTENZIONE: Campionato in fase iniziale.** Le squadre non hanno ancora disputato 5 partite. I pronostici potrebbero essere instabili.")
 
             st.info(f"🧠 **Insight Delphi:** {d.get('market_advice', '')}")
-
             fiducia_val = int(d['Fiducia'].replace('%', ''))
             if fiducia_val >= 60:
                 st.success(f"🔥 **FIDUCIA ALTA ({fiducia_val}%)**: Ottima affidabilità per 1X2 e Risultati Esatti.")
@@ -2495,9 +2420,11 @@ with tab1:
                 st.caption(f"Incidenza: {d['Forma_A']}x")
                 st.caption(f"🎯 xG: {d.get('xg_fuori', 'N/D')}")
 
+            if d.get('testo_h2h'):
+                st.caption(f"🔁 H2H: {d['testo_h2h']}")
+
             fatica_casa = controlla_fatica(df_calcio, casa_nome, d['Data'])
             fatica_fuori = controlla_fatica(df_calcio, fuori_nome, d['Data'])
-
             if fatica_casa or fatica_fuori:
                 st.markdown("---")
                 st.markdown("🏃‍♂️ **Allerta Stanchezza**")
@@ -2510,9 +2437,6 @@ with tab1:
             st.divider()
             c_inf1, c_inf2 = st.columns(2)
             with c_inf1: st.info(f"👮 **Arbitro**: {d.get('arbitro', 'N.D.')}  |  **Impatto**: {d.get('molt_arbitro', 1.0)}x")
-            casa_nome = d['Partita'].split(" vs ")[0]
-            fuori_nome = d['Partita'].split(" vs ")[1]
-
             with c_inf2: st.info(f"⏳ **Gol nel finale: {d['lg']:.2f}**")
             if d['lg'] > 1.2:
                 st.error("🔥🔥🔥 **POSSIBILE GOL NEL FINALE (80+ MINUTO)**")
@@ -2528,7 +2452,6 @@ with tab1:
                 st.write(f"**{fuori_nome}**")
                 st.progress(d['dist_1t_a'] / 100, text=f"1° Tempo: {d['dist_1t_a']}%")
                 st.progress(d['dist_2t_a'] / 100, text=f"2° Tempo: {d['dist_2t_a']}%")
-
             st.info(f"💡 **Tendenza**: Il tempo con più gol è il **{d['tempo_top']}**")
 
             st.divider()
@@ -2541,16 +2464,13 @@ with tab1:
             st.divider()
             st.subheader("⏱️ Pronostici 1° Tempo e Parziale/Finale")
             c_1t, c_htft = st.columns(2)
-            with c_1t:
-                st.info(f"**ESITO 1X2 (1° TEMPO): {d['1X2 1°T']}**\n\n📈 Probabilità: {d['p_1t_max']:.1%} | 💰 Quota: {stima_quota(d['p_1t_max'])}")
-            with c_htft:
-                st.info(f"**PARZIALE/FINALE: {d['Esito HT/FT']}**\n\n📈 Probabilità: {d['p_htft_max']:.1%} | 💰 Quota: {stima_quota(d['p_htft_max'])}")
+            with c_1t: st.info(f"**ESITO 1X2 (1° TEMPO): {d['1X2 1°T']}**\n\n📈 Probabilità: {d['p_1t_max']:.1%} | 💰 Quota: {stima_quota(d['p_1t_max'])}")
+            with c_htft: st.info(f"**PARZIALE/FINALE: {d['Esito HT/FT']}**\n\n📈 Probabilità: {d['p_htft_max']:.1%} | 💰 Quota: {stima_quota(d['p_htft_max'])}")
 
             st.divider()
             st.subheader("⚔️ Under/Over 2,5 & Gol/NoGol")
             col_uo, col_gng = st.columns(2)
-            p_over = 1 - d['pu']
-            p_nogol = 1 - d['pg']
+            p_over, p_nogol = 1 - d['pu'], 1 - d['pg']
             with col_uo: st.warning(f"**UNDER 2.5:** 📈 Prob: {d['pu']:.1%}\n 💰 Quota: {stima_quota(d['pu'])}\n\n**OVER 2.5:** 📈 Prob: {p_over:.1%}\n 💰 Quota: {stima_quota(p_over)}")
             with col_gng: st.warning(f"**GOL:** 📈 Prob: {d['pg']:.1%} 💰 Quota: {stima_quota(d['pg'])}\n\n**NOGOL:** 📈 Prob: {p_nogol:.1%} 💰 Quota: {stima_quota(p_nogol)}")
 
@@ -2571,91 +2491,46 @@ with tab1:
             st.subheader("⏱️ Minuto Primo Gol (MPG) & Minuto Ultimo Gol (MUG)")
             st.caption(f"Fonte dati: **{d.get('fonte_minuti', 'Stima Modello')}** | Media storica MPG: **{d.get('media_mpg_str', 'N.D.')}** | Media storica MUG: **{d.get('media_mug_str', 'N.D.')}**")
             c_mpg, c_mug = st.columns(2)
-            with c_mpg:
-                st.info(f"⚡ **MPG - MINUTO PRIMO GOL (Top 2 Fasce)**\n\n{d.get('MPG Top 2', 'N.D.')}")
-            with c_mug:
-                st.info(f"🏁 **MUG - MINUTO ULTIMO GOL (Top 2 Fasce)**\n\n{d.get('MUG Top 2', 'N.D.')}")
+            with c_mpg: st.info(f"⚡ **MPG - MINUTO PRIMO GOL (Top 2 Fasce)**\n\n{d.get('MPG Top 2', 'N.D.')}")
+            with c_mug: st.info(f"🏁 **MUG - MINUTO ULTIMO GOL (Top 2 Fasce)**\n\n{d.get('MUG Top 2', 'N.D.')}")
 
-            # --- INIZIO BLOCCO KELLY POTENZIATO ---
             st.divider()
             st.subheader("🧮 Calcolatore Criterio di Kelly (Value Bet)")
             st.info("Inserisci la quota reale proposta dal tuo bookmaker per verificare se c'è margine di profitto (Value Bet) e quanta percentuale del tuo bankroll investire.")
-
             kelly_options = {
-                "1X2 - Segno 1": d['p1'],
-                "1X2 - Segno X": d['px'],
-                "1X2 - Segno 2": d['p2'],
-                "Over 2.5": 1 - d['pu'],
-                "Under 2.5": d['pu'],
-                "Gol": d['pg'],
-                "NoGol": 1 - d['pg']
+                "1X2 - Segno 1": d['p1'], "1X2 - Segno X": d['px'], "1X2 - Segno 2": d['p2'],
+                "Over 2.5": 1 - d['pu'], "Under 2.5": d['pu'], "Gol": d['pg'], "NoGol": 1 - d['pg']
             }
-
-            if 'raw_re_fin' in d:
-                top_6_re = sorted(d['raw_re_fin'], key=lambda x: x['p'], reverse=True)[:6]
-                for item in top_6_re:
-                    kelly_options[f"Risultato Esatto {item['s']}"] = item['p']
-
-            if 'raw_re_1t' in d:
-                top_3_re1t = sorted(d['raw_re_1t'], key=lambda x: x['p'], reverse=True)[:3]
-                for item in top_3_re1t:
-                    kelly_options[f"Risultato 1° Tempo {item['s']}"] = item['p']
-
-            if 'raw_htft' in d:
-                top_3_htft = sorted(d['raw_htft'].items(), key=lambda x: x[1], reverse=True)[:3]
-                for k, v in top_3_htft:
-                    kelly_options[f"Parziale/Finale {k.replace('-', '/')}"] = v
-
-            if 'raw_sgf' in d:
-                top_3_sgf = sorted(d['raw_sgf'].items(), key=lambda x: x[1], reverse=True)[:3]
-                for k, v in top_3_sgf:
-                    label = f"Somma Gol Finale {k}" if k < 5 else "Somma Gol Finale >4"
-                    if label not in kelly_options:
-                        kelly_options[label] = v
-
-            if 'raw_sgc' in d:
-                top_2_sgc = sorted(d['raw_sgc'].items(), key=lambda x: x[1], reverse=True)[:2]
-                for k, v in top_2_sgc:
-                    label = f"Somma Gol Casa {k}" if k < 3 else "Somma Gol Casa >2"
-                    if label not in kelly_options:
-                        kelly_options[label] = v
-
-            if 'raw_sgo' in d:
-                top_2_sgo = sorted(d['raw_sgo'].items(), key=lambda x: x[1], reverse=True)[:2]
-                for k, v in top_2_sgo:
-                    label = f"Somma Gol Ospite {k}" if k < 3 else "Somma Gol Ospite >2"
-                    if label not in kelly_options:
-                        kelly_options[label] = v
-
-            if 'raw_mpg' in d and d['raw_mpg']:
-                top_2_mpg = sorted(d['raw_mpg'].items(), key=lambda x: x[1], reverse=True)[:2]
-                for k, v in top_2_mpg:
-                    kelly_options[f"MPG (Primo Gol) {k}"] = v
-
-            if 'raw_mug' in d and d['raw_mug']:
-                top_2_mug = sorted(d['raw_mug'].items(), key=lambda x: x[1], reverse=True)[:2]
-                for k, v in top_2_mug:
-                    kelly_options[f"MUG (Ultimo Gol) {k}"] = v
+            for item in sorted(d.get('raw_re_fin', []), key=lambda x: x['p'], reverse=True)[:6]:
+                kelly_options[f"Risultato Esatto {item['s']}"] = item['p']
+            for item in sorted(d.get('raw_re_1t', []), key=lambda x: x['p'], reverse=True)[:3]:
+                kelly_options[f"Risultato 1° Tempo {item['s']}"] = item['p']
+            for k, v in sorted(d.get('raw_htft', {}).items(), key=lambda x: x[1], reverse=True)[:3]:
+                kelly_options[f"Parziale/Finale {k.replace('-', '/')}"] = v
+            for k, v in sorted(d.get('raw_sgf', {}).items(), key=lambda x: x[1], reverse=True)[:3]:
+                label = f"Somma Gol Finale {k}" if k < 5 else "Somma Gol Finale >4"
+                if label not in kelly_options:
+                    kelly_options[label] = v
+            for k, v in sorted(d.get('raw_sgc', {}).items(), key=lambda x: x[1], reverse=True)[:2]:
+                label = f"Somma Gol Casa {k}" if k < 3 else "Somma Gol Casa >2"
+                if label not in kelly_options:
+                    kelly_options[label] = v
+            for k, v in sorted(d.get('raw_sgo', {}).items(), key=lambda x: x[1], reverse=True)[:2]:
+                label = f"Somma Gol Ospite {k}" if k < 3 else "Somma Gol Ospite >2"
+                if label not in kelly_options:
+                    kelly_options[label] = v
+            for k, v in sorted(d.get('raw_mpg', {}).items(), key=lambda x: x[1], reverse=True)[:2]:
+                kelly_options[f"MPG (Primo Gol) {k}"] = v
+            for k, v in sorted(d.get('raw_mug', {}).items(), key=lambda x: x[1], reverse=True)[:2]:
+                kelly_options[f"MUG (Ultimo Gol) {k}"] = v
 
             col_k1, col_k2, col_k3 = st.columns(3)
-            with col_k1:
-                mercato_scelto = st.selectbox(
-                    "Seleziona Mercato",
-                    list(kelly_options.keys()),
-                    key="kelly_mercato"
-                )
-            with col_k2:
-                quota_reale = st.number_input(
-                    "Quota Reale Bookmaker",
-                    min_value=1.01, max_value=200.0, value=2.00, step=0.05,
-                    key="kelly_quota"
-                )
+            with col_k1: mercato_scelto = st.selectbox("Seleziona Mercato", list(kelly_options.keys()), key="kelly_mercato")
+            with col_k2: quota_reale = st.number_input("Quota Reale Bookmaker", min_value=1.01, max_value=200.0, value=2.00, step=0.05, key="kelly_quota")
             with col_k3:
                 prob_mappata = kelly_options[mercato_scelto]
-
                 ev = (prob_mappata * quota_reale) - 1.0
                 pct_kelly = calcola_criterio_kelly(prob_mappata, quota_reale, frazione=0.25)
-
                 st.write("")
                 st.write("")
                 if ev > 0:
@@ -2664,14 +2539,9 @@ with tab1:
                 else:
                     st.warning(f"❌ **NO VALUE** (EV: {ev*100:.1f}%)")
                     st.metric("Puntata Consigliata", "0.0% (Salta)")
-            # --- FINE BLOCCO KELLY POTENZIATO ---
 
             if st.button("💾 Salva in Cronologia", use_container_width=True):
-                df_c = pd.read_csv(FILE_DB_CALCIO)
-                f_h = controlla_fatica(df_c, d['casa_nome'], d['Data'])
-                f_a = controlla_fatica(df_c, d['fuori_nome'], d['Data'])
-                d['Fatica'] = "SÌ" if (f_h or f_a) else "NO"
-
+                d['Fatica'] = "SÌ" if (fatica_casa or fatica_fuori) else "NO"
                 if salva_completo_in_locale(d):
                     st.toast("Salvato con successo!", icon="✅")
                     time.sleep(1)
@@ -2680,18 +2550,15 @@ with tab1:
             try:
                 pdf_bytes = genera_pdf_pronostico(d)
                 st.download_button(
-                    label="🖨️ Scarica PDF per Stampa",
-                    data=pdf_bytes,
+                    label="🖨️ Scarica PDF per Stampa", data=pdf_bytes,
                     file_name=f"Delphi_Report_{d['Partita'].replace(' ', '_')}.pdf",
-                    mime="application/pdf",
-                    use_container_width=True
+                    mime="application/pdf", use_container_width=True
                 )
             except Exception as e:
                 st.error(f"Errore nella creazione del PDF: {e}")
 
 with tab2:
     st.header("📜 Cronologia")
-
     mostra_tabella = False
     df_cronologia = pd.DataFrame()
 
@@ -2701,32 +2568,26 @@ with tab2:
             if not df_cronologia.empty:
                 mostra_tabella = True
                 df_cronologia = df_cronologia.drop_duplicates(subset=['Data', 'Partita'], keep='last')
-        except:
+        except Exception:
             st.error("Il file della cronologia sembra corrotto.")
 
     if mostra_tabella:
         csv_data = df_cronologia.to_csv(index=False).encode('utf-8')
-
         col_down, col_msg = st.columns([1, 2])
         with col_down:
             st.download_button(
-                label="📥 Salva Pronostici",
-                data=csv_data,
+                label="📥 Salva Pronostici", data=csv_data,
                 file_name=f"pronostici_backup_{date.today()}.csv",
-                mime='text/csv',
-                use_container_width=True,
+                mime='text/csv', use_container_width=True,
                 help="Salva questo file su 'File' o iCloud Drive per non perderlo"
             )
         with col_msg:
             st.caption("💡 Su iPhone/iPad: dopo il download scegli **'Salva su File'** per metterlo su iCloud.")
 
         st.divider()
-        date_disponibili = sorted(df_cronologia['Data'].unique(), reverse=True)
-        date_disponibili.insert(0, "Tutte")
-
+        date_disponibili = ["Tutte"] + sorted(df_cronologia['Data'].unique(), reverse=True)
         col_filt, col_agg = st.columns([3, 1])
-        with col_filt:
-            data_scelta = st.selectbox("📅 Filtra per data:", date_disponibili)
+        with col_filt: data_scelta = st.selectbox("📅 Filtra per data:", date_disponibili)
         with col_agg:
             st.write("")
             st.write("")
@@ -2737,16 +2598,22 @@ with tab2:
 
         df_da_mostrare = df_cronologia if data_scelta == "Tutte" else df_cronologia[df_cronologia['Data'] == data_scelta]
         st.dataframe(df_da_mostrare.style.apply(highlight_winners, axis=1), use_container_width=True, hide_index=True)
-
     else:
         st.info("📭 Nessun dato in cronologia.")
 
     st.divider()
     st.subheader("☁️ Ripristina Backup")
+    if st.button("⏪ Ripristina Ultimo Backup Automatico", use_container_width=True):
+        ok, msg = ripristina_ultimo_backup()
+        if ok:
+            st.success(f"✅ {msg}")
+            time.sleep(1.2)
+            st.rerun()
+        else:
+            st.warning(msg)
 
     with st.expander("Carica un file CSV precedente (da iCloud o Locale)"):
         uploaded_file = st.file_uploader("Trascina qui il file o clicca per cercare", type=["csv"])
-
         if uploaded_file is not None:
             try:
                 df_uploaded = pd.read_csv(uploaded_file)
@@ -2770,7 +2637,6 @@ with tab2:
 
 with tab3:
     st.header("📊 Performance Delphi")
-
     toggle_gold = st.toggle("🏆 Isola solo Segnali GOLD (Fiducia ≥ 85%)", value=False)
 
     st.subheader("🌍 Analisi per Campionato")
@@ -2779,6 +2645,38 @@ with tab3:
 
     if st.button("Analizza Campionato", type="primary"):
         analizza_performance_campionato(scelta_camp, solo_gold=toggle_gold)
+        if os.path.exists(FILE_DB_PRONOSTICI):
+            df_cron = pd.read_csv(FILE_DB_PRONOSTICI)
+            df_v = df_cron[
+                df_cron['Risultato_Reale'].notna() &
+                df_cron['PT_Reale'].notna() &
+                (df_cron['Risultato_Reale'].astype(str).str.strip() != "N/D") &
+                (df_cron['PT_Reale'].astype(str).str.strip() != "N/D")
+            ].copy()
+            if toggle_gold and 'Categoria' in df_v.columns:
+                df_v = df_v[df_v['Categoria'] == '🏆 GOLD']
+            if scelta_camp != 'TUTTI':
+                df_v = df_v[df_v['League'] == scelta_camp]
+            if not df_v.empty:
+                st.session_state["pdf_stats_camp"] = (
+                    genera_pdf_statistiche_singola_pagina(
+                        titolo_report=f"STATISTICHE CAMPIONATO - {scelta_camp}",
+                        sottotitolo=f"Filtro: {'Solo GOLD' if toggle_gold else 'Tutti i pronostici'}",
+                        blocchi=[(f"Campionato: {scelta_camp}", df_v)],
+                    ),
+                    f"Delphi_Stats_{scelta_camp.replace(' ', '_')}.pdf",
+                )
+
+    if "pdf_stats_camp" in st.session_state:
+        pdf_bytes_c, pdf_name_c = st.session_state["pdf_stats_camp"]
+        st.download_button(
+            label="🖨️ Scarica PDF Campionato (1 pagina)",
+            data=pdf_bytes_c,
+            file_name=pdf_name_c,
+            mime="application/pdf",
+            key="dl_pdf_campionato",
+            use_container_width=True,
+        )
 
     st.divider()
     st.subheader("🛡️ Analisi per Squadra")
@@ -2789,20 +2687,54 @@ with tab3:
             tutte_squadre = set()
             for partita in df_cron['Partita'].dropna():
                 if ' vs ' in str(partita):
-                    teams = str(partita).split(' vs ')
-                    tutte_squadre.update([t.strip() for t in teams])
-
+                    tutte_squadre.update([t.strip() for t in str(partita).split(' vs ', 1)])
             lista_squadre = sorted(list(tutte_squadre))
 
             if lista_squadre:
                 scelta_sq = st.selectbox("Seleziona la Squadra:", lista_squadre)
-
                 if st.button(f"Analizza precisione {scelta_sq}", type="primary"):
                     analizza_performance_squadra_gold(scelta_sq, solo_gold=toggle_gold)
+                    df_v = df_cron[
+                        df_cron['Risultato_Reale'].notna() &
+                        df_cron['PT_Reale'].notna() &
+                        (df_cron['Risultato_Reale'].astype(str).str.strip() != "N/D") &
+                        (df_cron['PT_Reale'].astype(str).str.strip() != "N/D")
+                    ].copy()
+                    if toggle_gold and 'Categoria' in df_v.columns:
+                        df_v = df_v[df_v['Categoria'] == '🏆 GOLD']
+                    split_partita = df_v['Partita'].astype(str).str.split(' vs ', n=1, expand=True)
+                    if split_partita.shape[1] >= 2:
+                        target_low = scelta_sq.strip().lower()
+                        c_mask = split_partita[0].astype(str).str.strip().str.lower().str.contains(target_low, na=False)
+                        a_mask = split_partita[1].astype(str).str.strip().str.lower().str.contains(target_low, na=False)
+                        df_casa, df_fuori, df_tot = df_v[c_mask], df_v[a_mask], df_v[c_mask | a_mask]
+                        if not df_tot.empty:
+                            st.session_state["pdf_stats_sq"] = (
+                                genera_pdf_statistiche_singola_pagina(
+                                    titolo_report=f"STATISTICHE SQUADRA - {scelta_sq}",
+                                    sottotitolo=f"Filtro: {'Solo GOLD' if toggle_gold else 'Tutti i pronostici'}",
+                                    blocchi=[
+                                        ("Totale (Casa + Fuori)", df_tot),
+                                        ("Solo in Casa", df_casa),
+                                        ("Solo in Trasferta", df_fuori),
+                                    ],
+                                ),
+                                f"Delphi_Stats_{scelta_sq.replace(' ', '_')}.pdf",
+                            )
+
+                if "pdf_stats_sq" in st.session_state:
+                    pdf_bytes_s, pdf_name_s = st.session_state["pdf_stats_sq"]
+                    st.download_button(
+                        label="🖨️ Scarica PDF Squadra (1 pagina)",
+                        data=pdf_bytes_s,
+                        file_name=pdf_name_s,
+                        mime="application/pdf",
+                        key="dl_pdf_squadra",
+                        use_container_width=True,
+                    )
             else:
                 st.info("Nessuna squadra trovata nel database.")
-
-        except Exception as e:
+        except Exception:
             st.error("Errore lettura database per elenco squadre.")
     else:
         st.warning("Database non ancora creato.")
@@ -2810,52 +2742,38 @@ with tab3:
     st.divider()
     st.subheader("🔥 Radar Super Squadre (Top Performers)")
     st.info("Estrai istantaneamente le squadre più prevedibili dell'intero database per mercati specifici.")
-
     col_soglia, col_match, col_mercato = st.columns(3)
-
-    with col_soglia:
-        soglia_input = st.number_input("Soglia % YTD", min_value=50, max_value=100, value=85, step=5)
-
-    with col_match:
-        min_match_input = st.number_input("Minimo match salvati", min_value=1, max_value=40, value=5, step=1, help="Ignora chi ha giocato troppe poche partite")
-
-    with col_mercato:
-        lista_mercati = ['Tutti'] + MERCATI_STATISTICHE
-        mercato_input = st.selectbox("Filtra per Pronostico", lista_mercati)
-
+    with col_soglia: soglia_input = st.number_input("Soglia % YTD", min_value=50, max_value=100, value=85, step=5)
+    with col_match: min_match_input = st.number_input("Minimo match salvati", min_value=1, max_value=40, value=5, step=1, help="Ignora chi ha giocato troppe poche partite")
+    with col_mercato: mercato_input = st.selectbox("Filtra per Pronostico", ['Tutti'] + MERCATI_STATISTICHE)
     st.write("")
-
     if st.button("🚀 Estrai Lista Top Squadre", type="primary", use_container_width=True):
-        trova_super_squadre(soglia=soglia_input/100, min_match=min_match_input, mercato_filtro=mercato_input, solo_gold=toggle_gold)
+        trova_super_squadre(soglia=soglia_input / 100, min_match=min_match_input, mercato_filtro=mercato_input, solo_gold=toggle_gold)
 
 with tab4:
-    st.info(f"⏰  Aggiorna Serie A, Premier League, Championship, Liga, Bundesliga, Ligue 1, Primeira Liga, Eredivisie, Brasileirao Betano, UEFA CL e FIFA WC")
+    st.info("⏰ Aggiorna Serie A, Premier League, Championship, Liga, Bundesliga, Ligue 1, Primeira Liga, Eredivisie, Brasileirao Betano, UEFA CL e FIFA WC")
 
     if st.button("🌐 Aggiorna tutti i Dati"):
         with st.spinner("Aggiornamento database calcio, cache xG e storico minuti gol in corso..."):
             aggiorna_database_calcio()
             aggiorna_database_xg()
-            aggiorna_database_minuti_gol(stagione="2026", forza_aggiornamento=True, mostra_anteprima=True)    
-    
-    st.markdown("---")
+            aggiorna_database_minuti_gol(stagione="2026", forza_aggiornamento=True, mostra_anteprima=True)
 
+    st.markdown("---")
     st.subheader("🤖 Autopilota: Generazione Massiva")
     st.info("Esegue l'algoritmo per TUTTE le partite in programma e popola la Cronologia in automatico.")
-
     col_giorni, col_genera = st.columns([1, 2])
-    with col_giorni:
-        giorni_massivi = st.number_input("Quanti giorni in avanti?", min_value=1, max_value=14, value=7)
+    with col_giorni: giorni_massivi = st.number_input("Quanti giorni in avanti?", min_value=1, max_value=14, value=7)
     with col_genera:
         st.write("")
         st.write("")
         if st.button("🚀 Genera e Salva Pronostici Massivi", type="primary", use_container_width=True):
             genera_pronostici_massivi(giorni_massivi)
 
-    st.markdown("---")    
-    
+    st.markdown("---")
     st.subheader("🎯 Stato Cache xG (Automatica)")
     if os.path.exists(FILE_DB_XG):
-        mtime_str = datetime.fromtimestamp(os.path.getmtime(FILE_DB_XG)).strftime("%d/%m/%Y %H:%M")
+        mtime_str = format_mtime_roma(FILE_DB_XG)
         df_xg_view = _normalizza_df_xg(pd.read_csv(FILE_DB_XG, sep=None, engine="python", encoding="utf-8-sig"))
         st.success(f"📁 `{FILE_DB_XG}` attiva: **{len(df_xg_view)}** squadre — ultimo aggiornamento: **{mtime_str}**.")
         if st.button("🗑️ Rimuovi Cache xG (torna ai gol reali)", use_container_width=True):
@@ -2864,4 +2782,4 @@ with tab4:
             st.success("✅ Cache xG rimossa: ora Delphi usa solo i gol reali.")
             st.rerun()
     else:
-        st.info("ℹ️ Nessun file `xg_cache_stagione.csv` presente: al prossimo **Aggiorna tutti i Dati** verrà generato in automatico.")
+        st.info("i️ Nessun file `xg_cache_stagione.csv` presente: al prossimo **Aggiorna tutti i Dati** verrà generato in automatico.")
