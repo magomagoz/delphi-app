@@ -12,6 +12,7 @@ from scipy.stats import pearsonr
 import json
 import hashlib
 import tempfile
+import altair as alt
 
 ROMA_TZ = pytz.timezone("Europe/Rome")
 
@@ -1782,14 +1783,34 @@ def _mostra_blocco_statistiche(df_sub, titolo):
                         else:
                             st.markdown("➖")
 
-    win_rates = [v[0] / v[1] if v[1] > 0 else 0 for v in stats.values()]
-    colori = ["#FFD700" if wr >= 0.75 else "#4A90E2" for wr in win_rates]
+    win_rates = [v[0] / v[1] if v[1] > 0 else 0.0 for v in stats.values()]
+    stati = ["GOLD" if wr >= 0.75 else "Standard" for wr in win_rates]
     chart_data = pd.DataFrame({
-        'Mercato': list(stats.keys()),
-        'Win Rate': win_rates,
-        'Colore': colori
+        "Mercato": list(stats.keys()),
+        "Win Rate": win_rates,
+        "Stato": stati,
     })
-    st.bar_chart(chart_data, x='Mercato', y='Win Rate', color='Colore')
+
+    chart = (
+        alt.Chart(chart_data)
+        .mark_bar()
+        .encode(
+            x=alt.X("Mercato:N", sort=list(stats.keys()), title="Mercato"),
+            y=alt.Y("Win Rate:Q", scale=alt.Scale(domain=[0, 1]), title="Win Rate"),
+            color=alt.Color(
+                "Stato:N",
+                scale=alt.Scale(domain=["GOLD", "Standard"], range=["#FFD700", "#4A90E2"]),
+                legend=None,
+            ),
+            tooltip=[
+                alt.Tooltip("Mercato:N", title="Mercato"),
+                alt.Tooltip("Win Rate:Q", title="Win Rate", format=".1%"),
+                alt.Tooltip("Stato:N", title="Categoria"),
+            ],
+        )
+        .properties(height=300)
+    )
+    st.altair_chart(chart, use_container_width=True)
 
 
 def analizza_performance_campionato(camp_filtro, solo_gold=False):
