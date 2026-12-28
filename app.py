@@ -2953,6 +2953,17 @@ with tab3:
                                 f"Delphi_Stats_{scelta_sq.replace(' ', '_')}.pdf",
                             )
 
+                # In tab3, subito prima di `pdf_state = st.session_state.get("pdf_stats_sq")`:
+                st.markdown(
+                    """
+                    <style>
+                    /* Evita eventuali pill/badge 'None' residui in colonna Statistiche */
+                    [data-testid="stMarkdownContainer"] p:empty { display: none; }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                
                 pdf_state = st.session_state.get("pdf_stats_sq")
                 if isinstance(pdf_state, (tuple, list)) and len(pdf_state) == 2:
                     pdf_bytes_s, pdf_name_s = pdf_state
