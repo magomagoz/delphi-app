@@ -1636,7 +1636,16 @@ def genera_pdf_statistiche_singola_pagina(titolo_report, sottotitolo, blocchi):
                 pdf.rect(bar_x, bar_y, bar_w, bar_h, "F")
                 if v_tot > 0:
                     fill_w = max(0.5, bar_w * min(1.0, wr))
-                    pdf.set_fill_color(234, 179, 8) if is_gold else pdf.set_fill_color(59, 130, 246)
+                    
+                    
+                    
+                    if is_gold:
+                        pdf.set_fill_color(234, 179, 8)
+                    else:
+                        pdf.set_fill_color(59, 130, 246)
+                    
+                    
+                    
                     pdf.rect(bar_x, bar_y, fill_w, bar_h, "F")
 
         y += h_blocco + gap_blocco
@@ -1745,7 +1754,15 @@ def genera_pdf_statistiche_squadra(squadra_target, titolo_report, sottotitolo, b
                 pdf.rect(bar_x, bar_y, bar_w, bar_h, "F")
                 if v_tot > 0:
                     fill_w = max(0.5, bar_w * min(1.0, wr))
-                    pdf.set_fill_color(234, 179, 8) if is_gold else pdf.set_fill_color(59, 130, 246)
+                    
+                    
+                    
+                    if is_gold:
+                        pdf.set_fill_color(234, 179, 8)
+                    else:
+                        pdf.set_fill_color(59, 130, 246)
+                        
+                    
                     pdf.rect(bar_x, bar_y, fill_w, bar_h, "F")
 
         y += h_blocco + gap_blocco
