@@ -10,6 +10,8 @@ import pytz
 from fpdf import FPDF
 from scipy.stats import pearsonr
 import json
+import hashlib
+import tempfile
 
 ROMA_TZ = pytz.timezone("Europe/Rome")
 
@@ -283,8 +285,63 @@ def _calcola_xg_proxy_da_db_calcio(file_db_calcio):
     return _normalizza_df_xg(pd.DataFrame(righe))
 
 
+def _risolvi_logo_locale_pdf(logo_source, cache_dir=None):
+    if not logo_source or not isinstance(logo_source, str):
+        return None
+    src = logo_source.strip()
+    if os.path.exists(src):
+        return src
+    if not src.startswith(("http://", "https://")):
+        return None
+    clean_url = src.lower().split("?")[0]
+    if clean_url.endswith(".svg"):
+        return None
+
+    target_dir = cache_dir or tempfile.gettempdir()
+    digest = hashlib.md5(src.encode("utf-8")).hexdigest()
+    ext = ".jpg" if clean_url.endswith((".jpg", ".jpeg")) else ".png"
+    out_path = os.path.join(target_dir, f"delphi_logo_{digest}{ext}")
+
+    if os.path.exists(out_path) and os.path.getsize(out_path) > 0:
+        return out_path
+
+    try:
+        r = requests.get(src, timeout=4.0, headers={"User-Agent": "Mozilla/5.0"})
+        if r.status_code == 200 and r.content:
+            with open(out_path, "wb") as f:
+                f.write(r.content)
+            return out_path
+    except Exception:
+        return None
+    return None
+
+
+def _recupera_logo_squadra_da_db(squadra_target):
+    if not squadra_target or not os.path.exists(FILE_DB_CALCIO):
+        return None
+    try:
+        df_c = pd.read_csv(FILE_DB_CALCIO)
+        if df_c.empty:
+            return None
+        q = str(squadra_target).strip().lower()
+        if "HomeCrest" in df_c.columns:
+            m_h = df_c[df_c["HomeTeam"].astype(str).str.lower().str.contains(q, na=False)]
+            if not m_h.empty:
+                val = m_h.iloc[-1].get("HomeCrest")
+                if pd.notna(val) and str(val).strip():
+                    return str(val).strip()
+        if "AwayCrest" in df_c.columns:
+            m_a = df_c[df_c["AwayTeam"].astype(str).str.lower().str.contains(q, na=False)]
+            if not m_a.empty:
+                val = m_a.iloc[-1].get("AwayCrest")
+                if pd.notna(val) and str(val).strip():
+                    return str(val).strip()
+    except Exception:
+        return None
+    return None
+
+
 def aggiorna_database_xg():
-    """Aggiorna xg_cache_stagione.csv da XG_FEED_URL (se configurato) o in merge col DB Calcio."""
     feed_url, api_key = _get_xg_config()
     df_esistente = pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
     if os.path.exists(FILE_DB_XG):
@@ -341,7 +398,6 @@ def aggiorna_database_xg():
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def _carica_mappa_xg_da_csv(file_path, mtime):
-    """Carica una tabella xG locale (colonne attese: Squadra, xG_Fatti, xG_Subiti)."""
     if not file_path or not os.path.exists(file_path):
         return {}
     try:
@@ -366,7 +422,6 @@ def _carica_mappa_xg_da_csv(file_path, mtime):
 
 
 def _salva_xg_in_cache_csv(nome_squadra, xg_fatti, xg_subiti):
-    """Aggiorna in modo sicuro il CSV locale di cache xG (best-effort)."""
     try:
         cols = ["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"]
         if os.path.exists(FILE_DB_XG):
@@ -407,7 +462,6 @@ def _fetch_xg_remoto_cached(slug_understat, stagione="2026"):
 
 
 def ottieni_xg_understat(nome_squadra, usa_remoto=False, stagione="2026"):
-    """Restituisce (xg_fatti, xg_subiti) da cache CSV/sessione; fallback (None, None)."""
     if not nome_squadra:
         return None, None
 
@@ -452,7 +506,6 @@ def applica_blend_xg(att_h, dif_h, att_a, dif_a, xg_h, xg_a, peso_xg=0.30):
 
 @st.cache_data(ttl=900, show_spinner=False)
 def _costruisci_statistiche_minuti_memoria(df_giocate_json_tuple, squadre_tuple, refresh_token=0):
-    """Calcola in memoria il profilo temporale (1T/2T, MPG/MUG stimati) per ogni squadra."""
     if not df_giocate_json_tuple or not squadre_tuple:
         return pd.DataFrame(columns=COLONNE_MINUTI_GOL)
 
@@ -520,7 +573,6 @@ def get_avg_goals_lega(giocate_df, codice_lega, fallback_df=None):
 
 
 def aggiorna_database_minuti_gol(stagione="2026", forza_aggiornamento=True, mostra_anteprima=True):
-    """Popola o aggiorna in memoria lo storico minuti gol derivato dal DB calcio."""
     if not os.path.exists(FILE_DB_CALCIO):
         st.error("❌ Aggiorna prima il DB Calcio principale!")
         return None
@@ -566,7 +618,6 @@ def aggiorna_database_minuti_gol(stagione="2026", forza_aggiornamento=True, most
 
 
 def carica_minuti_in_memoria(stagione="2026", squadre_coinvolte=None, df_giocate=None):
-    """Restituisce il DataFrame in memoria senza leggere o scrivere file CSV."""
     if "df_minuti_gol_understat" in st.session_state and isinstance(st.session_state["df_minuti_gol_understat"], pd.DataFrame):
         if not st.session_state["df_minuti_gol_understat"].empty:
             return st.session_state["df_minuti_gol_understat"]
@@ -741,10 +792,12 @@ def genera_pdf_pronostico(d):
     pdf.rect(0, 0, 210, 30, 'F')
 
     try:
-        if d.get('logo_casa'):
-            pdf.image(d['logo_casa'], 15, 6, 18)
-        if d.get('logo_fuori'):
-            pdf.image(d['logo_fuori'], 175, 6, 18)
+        logo_h = _risolvi_logo_locale_pdf(d.get('logo_casa'))
+        logo_a = _risolvi_logo_locale_pdf(d.get('logo_fuori'))
+        if logo_h:
+            pdf.image(logo_h, 15, 6, 18)
+        if logo_a:
+            pdf.image(logo_a, 175, 6, 18)
     except Exception:
         pass
 
@@ -847,7 +900,7 @@ def genera_pdf_pronostico(d):
     pdf.cell(95, 6, f"Ultime 4: {trend_a}  |  xG: {pulisci_per_pdf(d.get('xg_fuori', 'N/D'))}", border=1, align='C')
     pdf.set_y(y_fr + 8.5)
 
-    # PRONOSTICI PRINCIPALI (coordinate esplicite + contrasto garantito)
+    # PRONOSTICI PRINCIPALI
     pdf.set_font("Arial", 'B', 10.5)
     pdf.set_fill_color(0, 96, 156)
     pdf.set_text_color(255, 255, 255)
@@ -866,7 +919,7 @@ def genera_pdf_pronostico(d):
     pdf.cell(63, 7.5, f"HT/FT: {pulisci_per_pdf(d.get('Esito HT/FT', 'N.D.'))}", border=1, fill=True, align='C')
     pdf.set_y(y_p + 10.0)
 
-    # UNDER/OVER E GOL/NOGOL (coordinate esplicite + contrasto garantito)
+    # UNDER/OVER E GOL/NOGOL
     pdf.set_font("Arial", 'B', 10)
     pdf.set_fill_color(0, 96, 156)
     pdf.set_text_color(255, 255, 255)
@@ -931,97 +984,6 @@ def genera_pdf_pronostico(d):
     pdf.cell(190, 5.5, f"Fonte: {pulisci_per_pdf(d.get('fonte_minuti', 'N.D.'))} | Media MPG: {pulisci_per_pdf(d.get('media_mpg_str', 'N.D.'))} | Media MUG: {pulisci_per_pdf(d.get('media_mug_str', 'N.D.'))}", border=1, fill=True, ln=True)
 
     return pdf.output(dest='S').encode('latin-1', errors='replace')
-
-
-def genera_pdf_statistiche_singola_pagina(titolo_report, sottotitolo, blocchi):
-    pdf = FPDF(orientation="P", unit="mm", format="A4")
-    pdf.set_auto_page_break(auto=False)
-    pdf.add_page()
-
-    pdf.set_fill_color(0, 96, 156)
-    pdf.rect(0, 0, 210, 19.5, "F")
-    pdf.set_xy(8, 3.0)
-    pdf.set_text_color(255, 255, 255)
-    pdf.set_font("Arial", "B", 12.0)
-    pdf.cell(0, 6.5, pulisci_per_pdf(f"DELPHI PREDICTOR PRO - {titolo_report}"), ln=True, align="C")
-    pdf.set_font("Arial", "", 8.0)
-    pdf.cell(0, 4.5, pulisci_per_pdf(f"{sottotitolo}  |  Generato: {now_roma_str('%d/%m/%Y %H:%M')}"), ln=True, align="C")
-
-    y = 21.5
-    margin_x = 5.5
-    larg_tot = 210 - 2 * margin_x
-
-    n_blocchi = max(1, len(blocchi))
-    gap_blocco = 1.6 if n_blocchi > 1 else 3.0
-    h_disponibile = 297 - y - 4.5 - gap_blocco * (n_blocchi - 1)
-    h_blocco = h_disponibile / n_blocchi
-
-    n_righe_grid = math.ceil(len(MERCATI_STATISTICHE) / 3)
-
-    for etichetta, df_sub in blocchi:
-        stats, n_match = _calcola_stats_mercati(df_sub)
-
-        pdf.set_fill_color(24, 34, 48)
-        pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Arial", "B", 8.0)
-        pdf.set_xy(margin_x, y)
-        pdf.cell(larg_tot, 4.8, pulisci_per_pdf(f"  {etichetta}  ({n_match} match)"), fill=True, ln=True)
-
-        y_grid = y + 5.4
-        h_grid_area = max(32.0, h_blocco - 5.9)
-        cell_h = h_grid_area / n_righe_grid
-        cell_w = larg_tot / 3.0
-
-        keys = list(stats.keys())
-        for idx, market in enumerate(keys):
-            r = idx // 3
-            c = idx % 3
-            x = margin_x + c * cell_w
-            yy = y_grid + r * cell_h
-
-            v_ok, v_tot = stats[market]
-            wr = (v_ok / v_tot) if v_tot > 0 else 0.0
-            is_gold = v_tot > 0 and wr >= 0.75
-
-            if is_gold:
-                pdf.set_fill_color(255, 248, 214)
-                pdf.set_draw_color(212, 175, 55)
-            else:
-                pdf.set_fill_color(248, 250, 252)
-                pdf.set_draw_color(203, 213, 225)
-
-            box_x = x + 0.4
-            box_y = yy + 0.35
-            box_w = cell_w - 0.8
-            box_h = max(7.2, cell_h - 0.8)
-            pdf.rect(box_x, box_y, box_w, box_h, "DF")
-
-            pdf.set_text_color(15, 23, 42)
-            pdf.set_font("Arial", "B", 6.3)
-            label_txt = f"{market} [GOLD]" if is_gold else market
-            pdf.set_xy(box_x + 1.3, box_y + 0.55)
-            pdf.cell(box_w - 2.6, 2.8, pulisci_per_pdf(label_txt), ln=0)
-
-            pdf.set_font("Arial", "B", 6.8)
-            val_txt = f"{wr:.1%} ({v_ok}/{v_tot})" if v_tot > 0 else "N/D"
-            pdf.set_xy(box_x + 1.3, box_y + 3.45)
-            pdf.cell(box_w - 2.6, 3.0, pulisci_per_pdf(val_txt), ln=0)
-
-            bar_x = box_x + 1.3
-            bar_y = min(box_y + box_h - 2.2, box_y + 6.75)
-            bar_w = box_w - 2.6
-            bar_h = 1.5
-            if bar_y + bar_h <= box_y + box_h - 0.45:
-                pdf.set_fill_color(226, 232, 240)
-                pdf.rect(bar_x, bar_y, bar_w, bar_h, "F")
-                if v_tot > 0:
-                    fill_w = max(0.5, bar_w * min(1.0, wr))
-                    pdf.set_fill_color(234, 179, 8) if is_gold else pdf.set_fill_color(59, 130, 246)
-                    pdf.rect(bar_x, bar_y, fill_w, bar_h, "F")
-
-        y += h_blocco + gap_blocco
-
-    return pdf.output(dest="S").encode("latin-1", errors="replace")
 
 
 def check_1x2(pred, home, away):
@@ -1545,6 +1507,13 @@ MERCATI_STATISTICHE = [
     'RE 1°T', 'Top 3 HT/FT', 'MPG (Top 2)', 'MUG (Top 2)'
 ]
 
+MERCATI_PDF_STATISTICHE = [
+    "1X2", "1X2 1°T", "U/O 2.5",
+    "G/NG", "SGF", "SGC (Casa)",
+    "SGO (Ospite)", "RE Finali", "RE 1°T",
+    "Top 3 HT/FT", "MPG (Top 2)", "MUG (Top 2)",
+]
+
 
 def valuta_mercati_riga(row, h, a, ph, pa, real_htft):
     return {
@@ -1564,8 +1533,9 @@ def valuta_mercati_riga(row, h, a, ph, pa, real_htft):
     }
 
 
-def _calcola_stats_mercati(df_sub):
-    stats = {k: [0, 0] for k in MERCATI_STATISTICHE}
+def _calcola_stats_mercati(df_sub, mercati=None):
+    lista_mercati = mercati or MERCATI_STATISTICHE
+    stats = {k: [0, 0] for k in lista_mercati}
     valid_matches = 0
     for _, row in df_sub.iterrows():
         try:
@@ -1576,10 +1546,11 @@ def _calcola_stats_mercati(df_sub):
             real_htft = f"{real_1t}-{real_ft}"
             esiti = valuta_mercati_riga(row, h, a, ph, pa, real_htft)
             valid_matches += 1
-            for mercato, preso in esiti.items():
-                stats[mercato][1] += 1
-                if preso:
-                    stats[mercato][0] += 1
+            for mercato in lista_mercati:
+                if mercato in esiti:
+                    stats[mercato][1] += 1
+                    if esiti[mercato]:
+                        stats[mercato][0] += 1
         except Exception:
             continue
     return stats, valid_matches
@@ -1664,10 +1635,116 @@ def genera_pdf_statistiche_singola_pagina(titolo_report, sottotitolo, blocchi):
                 pdf.rect(bar_x, bar_y, bar_w, bar_h, "F")
                 if v_tot > 0:
                     fill_w = max(0.5, bar_w * min(1.0, wr))
-                    if is_gold:
-                        pdf.set_fill_color(234, 179, 8)
-                    else:
-                        pdf.set_fill_color(59, 130, 246)
+                    pdf.set_fill_color(234, 179, 8) if is_gold else pdf.set_fill_color(59, 130, 246)
+                    pdf.rect(bar_x, bar_y, fill_w, bar_h, "F")
+
+        y += h_blocco + gap_blocco
+
+    return pdf.output(dest="S").encode("latin-1", errors="replace")
+
+
+def genera_pdf_statistiche_squadra(squadra_target, titolo_report, sottotitolo, blocchi, logo_source=None):
+    pdf = FPDF(orientation="P", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=False)
+    pdf.add_page()
+
+    pdf.set_fill_color(0, 96, 156)
+    pdf.rect(0, 0, 210, 22, "F")
+
+    logo_locale = _risolvi_logo_locale_pdf(logo_source) or _risolvi_logo_locale_pdf(
+        _recupera_logo_squadra_da_db(squadra_target)
+    )
+    if logo_locale:
+        try:
+            pdf.image(logo_locale, x=10, y=3, w=16, h=16)
+        except Exception:
+            pass
+
+    x_testo = 31 if logo_locale else 10
+    larg_testo = 210 - x_testo - 8
+
+    pdf.set_xy(x_testo, 3.8)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Arial", "B", 12.5)
+    pdf.cell(larg_testo, 6.5, pulisci_per_pdf(f"DELPHI PREDICTOR PRO - {titolo_report}"), ln=True, align="L")
+
+    pdf.set_xy(x_testo, 11.0)
+    pdf.set_font("Arial", "", 8.2)
+    pdf.cell(
+        larg_testo,
+        5.0,
+        pulisci_per_pdf(f"{sottotitolo}  |  Generato: {now_roma_str('%d/%m/%Y %H:%M')}"),
+        ln=True,
+        align="L",
+    )
+
+    y = 25.0
+    margin_x = 8.0
+    larg_tot = 210 - 2 * margin_x
+
+    n_blocchi = max(1, len(blocchi))
+    gap_blocco = 2.5 if n_blocchi > 1 else 4.0
+    h_disponibile = 297 - y - 6.0 - gap_blocco * (n_blocchi - 1)
+    h_blocco = h_disponibile / n_blocchi
+
+    mercati_pdf = [m for m in MERCATI_PDF_STATISTICHE if m != "Esito HT/FT"]
+    n_righe_grid = 4  # Griglia fissa 4x3 (12 mercati)
+
+    for etichetta, df_sub in blocchi:
+        stats, n_match = _calcola_stats_mercati(df_sub, mercati=mercati_pdf)
+
+        pdf.set_fill_color(24, 34, 48)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_font("Arial", "B", 8.5)
+        pdf.set_xy(margin_x, y)
+        pdf.cell(larg_tot, 5.2, pulisci_per_pdf(f"  {etichetta}  ({n_match} match)"), fill=True, ln=True)
+
+        y_grid = y + 6.2
+        h_grid_area = max(30.0, h_blocco - 7.5)
+        cell_h = h_grid_area / n_righe_grid
+        cell_w = larg_tot / 3.0
+
+        keys = list(stats.keys())
+        for idx, market in enumerate(keys):
+            r = idx // 3
+            c = idx % 3
+            x = margin_x + c * cell_w
+            yy = y_grid + r * cell_h
+
+            v_ok, v_tot = stats[market]
+            wr = (v_ok / v_tot) if v_tot > 0 else 0.0
+            is_gold = v_tot > 0 and wr >= 0.75
+
+            if is_gold:
+                pdf.set_fill_color(255, 248, 214)
+                pdf.set_draw_color(212, 175, 55)
+            else:
+                pdf.set_fill_color(248, 250, 252)
+                pdf.set_draw_color(203, 213, 225)
+
+            pdf.rect(x + 0.5, yy + 0.4, cell_w - 1.0, max(6.0, cell_h - 1.0), "DF")
+
+            pdf.set_xy(x + 1.8, yy + 1.0)
+            pdf.set_text_color(15, 23, 42)
+            pdf.set_font("Arial", "B", 7.2)
+            label_txt = f"{market} [GOLD]" if is_gold else market
+            pdf.cell(cell_w - 3.5, 3.2, pulisci_per_pdf(label_txt))
+
+            pdf.set_xy(x + 1.8, yy + 4.3)
+            pdf.set_font("Arial", "B", 7.8)
+            val_txt = f"{wr:.1%} ({v_ok}/{v_tot})" if v_tot > 0 else "N/D"
+            pdf.cell(cell_w - 3.5, 3.4, pulisci_per_pdf(val_txt))
+
+            bar_x = x + 1.8
+            bar_y = min(yy + cell_h - 2.6, yy + 8.2)
+            bar_w = cell_w - 3.6
+            bar_h = 1.8
+            if bar_y + bar_h <= yy + cell_h - 0.8:
+                pdf.set_fill_color(226, 232, 240)
+                pdf.rect(bar_x, bar_y, bar_w, bar_h, "F")
+                if v_tot > 0:
+                    fill_w = max(0.5, bar_w * min(1.0, wr))
+                    pdf.set_fill_color(234, 179, 8) if is_gold else pdf.set_fill_color(59, 130, 246)
                     pdf.rect(bar_x, bar_y, fill_w, bar_h, "F")
 
         y += h_blocco + gap_blocco
@@ -2832,8 +2909,17 @@ with tab3:
                         a_mask = split_partita[1].astype(str).str.strip().str.lower().str.contains(target_low, na=False)
                         df_casa, df_fuori, df_tot = df_v[c_mask], df_v[a_mask], df_v[c_mask | a_mask]
                         if not df_tot.empty:
+                            logo_sq = None
+                            if st.session_state.get("pronostico_corrente"):
+                                d_curr = st.session_state["pronostico_corrente"]
+                                if target_low in str(d_curr.get("casa_nome", "")).lower():
+                                    logo_sq = d_curr.get("logo_casa")
+                                elif target_low in str(d_curr.get("fuori_nome", "")).lower():
+                                    logo_sq = d_curr.get("logo_fuori")
+
                             st.session_state["pdf_stats_sq"] = (
-                                genera_pdf_statistiche_singola_pagina(
+                                genera_pdf_statistiche_squadra(
+                                    squadra_target=scelta_sq,
                                     titolo_report=f"STATISTICHE SQUADRA - {scelta_sq}",
                                     sottotitolo=f"Filtro: {'Solo GOLD' if toggle_gold else 'Tutti i pronostici'}",
                                     blocchi=[
@@ -2841,6 +2927,7 @@ with tab3:
                                         ("Solo in Casa", df_casa),
                                         ("Solo in Trasferta", df_fuori),
                                     ],
+                                    logo_source=logo_sq,
                                 ),
                                 f"Delphi_Stats_{scelta_sq.replace(' ', '_')}.pdf",
                             )
