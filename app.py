@@ -2953,16 +2953,25 @@ with tab3:
                                 f"Delphi_Stats_{scelta_sq.replace(' ', '_')}.pdf",
                             )
 
-                if "pdf_stats_sq" in st.session_state:
-                    pdf_bytes_s, pdf_name_s = st.session_state["pdf_stats_sq"]
-                    st.download_button(
-                        label="🖨️ Scarica PDF Squadra (1 pagina)",
-                        data=pdf_bytes_s,
-                        file_name=pdf_name_s,
-                        mime="application/pdf",
-                        key="dl_pdf_squadra",
-                        use_container_width=True,
-                    )
+                pdf_state = st.session_state.get("pdf_stats_sq")
+                if isinstance(pdf_state, (tuple, list)) and len(pdf_state) == 2:
+                    pdf_bytes_s, pdf_name_s = pdf_state
+                    if isinstance(pdf_bytes_s, (bytes, bytearray)) and len(pdf_bytes_s) > 0:
+                        nome_file_sicuro = (
+                            str(pdf_name_s).strip()
+                            if pdf_name_s
+                            else f"Delphi_Stats_{scelta_sq.replace(' ', '_')}.pdf"
+                        )
+                        st.download_button(
+                            label="🖨️ Scarica PDF Squadra (1 pagina)",
+                            data=bytes(pdf_bytes_s),
+                            file_name=nome_file_sicuro,
+                            mime="application/pdf",
+                            key="dl_pdf_squadra",
+                            use_container_width=True,
+                        )
+                    else:
+                        st.session_state.pop("pdf_stats_sq", None)
             else:
                 st.info("Nessuna squadra trovata nel database.")
         except Exception:
