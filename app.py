@@ -3063,7 +3063,9 @@ with tab4:
     if os.path.exists(FILE_DB_XG):
         mtime_str = format_mtime_roma(FILE_DB_XG)
         df_xg_view = _normalizza_df_xg(pd.read_csv(FILE_DB_XG, sep=None, engine="python", encoding="utf-8-sig"))
-    st.success(f"📁 `{FILE_DB_XG}` attiva: **{len(df_xg_view)}** squadre — ultimo aggiornamento: **{mtime_str}**.")
+    
+            st.success(f"📁 `{FILE_DB_XG}` attiva: **{len(df_xg_view)}** squadre — ultimo aggiornamento: **{mtime_str}**.")
+    
         if st.button("🗑️ Rimuovi Cache xG (torna ai gol reali)", use_container_width=True):
             os.remove(FILE_DB_XG)
             st.session_state["xg_mem_cache"] = {}
