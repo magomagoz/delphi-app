@@ -205,9 +205,13 @@ def _normalizza_df_xg(df_xg):
     if "Aggiornato_Il" not in df_norm.columns:
         df_norm["Aggiornato_Il"] = now_roma_str("%Y-%m-%d %H:%M")
 
-    df_norm["_key"] = df_norm["Squadra"].apply(_normalizza_chiave_squadra)
-    df_norm = df_norm[df_norm["_key"] != ""].drop_duplicates(subset=["_key"], keep="last")
-    return df_norm[["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"]]
+    df_norm = df_norm[df_norm["Squadra"] != ""].dropna(subset=["xG_Fatti", "xG_Subiti"])
+    df_norm = df_norm[
+        (df_norm["xG_Fatti"].between(0.05, 5.5))
+        & (df_norm["xG_Subiti"].between(0.05, 5.5))
+    ]
+    if "Aggiornato_Il" not in df_norm.columns:
+        df_norm["Aggiornato_Il"] = now_roma_str("%Y-%m-%d %H:%M")
 
 
 def _scarica_xg_da_feed_remoto(feed_url, api_key=""):
@@ -418,7 +422,8 @@ def _carica_mappa_xg_da_csv(file_path, mtime):
         gf = pd.to_numeric(r[col_gf], errors="coerce")
         ga = pd.to_numeric(r[col_ga], errors="coerce")
         if key and pd.notnull(gf) and pd.notnull(ga):
-            mappa[key] = (float(gf), float(ga))
+            if 0.05 <= float(gf) <= 5.5 and 0.05 <= float(ga) <= 5.5:
+                mappa[key] = (float(gf), float(ga))
     return mappa
 
 
@@ -494,7 +499,15 @@ def ottieni_xg_understat(nome_squadra, usa_remoto=False, stagione="2026"):
 def applica_blend_xg(att_h, dif_h, att_a, dif_a, xg_h, xg_a, peso_xg=0.30):
     xg_fatti_h, xg_subiti_h = xg_h
     xg_fatti_a, xg_subiti_a = xg_a
-    if xg_fatti_h is None or xg_fatti_a is None:
+    if (
+        xg_fatti_h is None or xg_subiti_h is None
+        or xg_fatti_a is None or xg_subiti_a is None
+    ):
+        return att_h, dif_h, att_a, dif_a
+    if not (
+        0.05 <= xg_fatti_h <= 5.5 and 0.05 <= xg_subiti_h <= 5.5
+        and 0.05 <= xg_fatti_a <= 5.5 and 0.05 <= xg_subiti_a <= 5.5
+    ):
         return att_h, dif_h, att_a, dif_a
     peso_stat = 1.0 - peso_xg
     return (
@@ -2065,9 +2078,9 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     exp_a = (att_a * dif_h / avg_g) * molt_forma_a * (2 - molt_arbitro) * pen_a * m_h2h_a
 
     if is_big_match:
-        exp_h = max(0.85, min(3.2, exp_h))
-        exp_a = max(0.65, min(2.8, exp_a))
-
+        exp_h = max(0.20, min(4.50, float(exp_h)))
+        exp_a = max(0.20, min(4.50, float(exp_a)))
+        
     p1 = px = p2 = pu = pg = tot = 0.0
     sgf, sgc, sgo = {i: 0.0 for i in range(12)}, {i: 0.0 for i in range(6)}, {i: 0.0 for i in range(6)}
     re_fin_grezzi = []
@@ -2120,7 +2133,9 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     else:
         re_fin = re_fin_grezzi
 
-    eh1, ea1 = exp_h * 0.42, exp_a * 0.42
+    eh1 = max(0.05, min(2.20, exp_h * 0.42))
+    ea1 = max(0.05, min(2.20, exp_a * 0.42))
+    
     prob_1t = {'1': 0.0, 'X': 0.0, '2': 0.0}
     re_1t_grezzi = []
     tot_ht = 0.0
