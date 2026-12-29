@@ -7,7 +7,7 @@ import time
 import re
 from datetime import datetime, date
 import pytz
-from fpdf import FPDFå
+from fpdf import FPDF
 from scipy.stats import pearsonr
 import json
 import hashlib
