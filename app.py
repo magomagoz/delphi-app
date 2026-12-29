@@ -971,6 +971,7 @@ def genera_pdf_pronostico(d):
     pdf.ln(2.5)
 
     pdf.cell(190, 5.5, f"TOP 3 HT/FT: {pulisci_per_pdf(d.get('Top 3 HT/FT', 'N.D.'))}", border=1, fill=True, ln=True)
+    pdf.ln(2.5)
     
     # MPG & MUG
     pdf.set_font("Arial", 'B', 10)
