@@ -970,6 +970,8 @@ def genera_pdf_pronostico(d):
     pdf.cell(190, 5.5, f"TOP 3 RE 1°T: {pulisci_per_pdf(d.get('Top 3 RE 1°T', 'N.D.'))}", border=1, fill=True, ln=True)
     pdf.ln(2.5)
 
+    pdf.cell(190, 5.5, f"TOP 3 HT/FT: {pulisci_per_pdf(d.get('Top 3 HT/FT', 'N.D.'))}", border=1, fill=True, ln=True)
+    
     # MPG & MUG
     pdf.set_font("Arial", 'B', 10)
     pdf.set_fill_color(0, 96, 156)
@@ -2725,6 +2727,8 @@ with tab1:
             with cfe1: st.success(f"🏁 **RE FINALI (Top 6)**\n\n{d['Top 6 RE Finali']}")
             with cfe2: st.success(f"⏱️ **RE 1° TEMPO (Top 3)**\n\n{d['Top 3 RE 1°T']}")
 
+            st.info(f"🔀 **TOP 3 PARZIALE/FINALE (HT/FT)**\n\n{d.get('Top 3 HT/FT', 'N.D.')}")
+            
             st.divider()
             st.subheader("⏱️ Minuto Primo Gol (MPG) & Minuto Ultimo Gol (MUG)")
             st.caption(f"Fonte dati: **{d.get('fonte_minuti', 'Stima Modello')}** | Media storica MPG: **{d.get('media_mpg_str', 'N.D.')}** | Media storica MUG: **{d.get('media_mug_str', 'N.D.')}**")
