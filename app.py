@@ -363,14 +363,17 @@ def aggiorna_database_xg():
     if feed_url:
         try:
             df_nuovo = _scarica_xg_da_feed_remoto(feed_url, api_key=api_key)
-            if not df_nuovo.empty:
+            if isinstance(df_nuovo, pd.DataFrame) and not df_nuovo.empty:
                 fonte = "Feed remoto xG"
         except Exception as e:
             st.warning(f"⚠️ Feed xG remoto non raggiungibile ({e}): uso fallback da DB Calcio.")
+            
+    if df_nuovo is None or not isinstance(df_nuovo, pd.DataFrame):
+        df_nuovo = pd.DataFrame()
 
     if df_nuovo.empty:
         df_nuovo = _calcola_xg_proxy_da_db_calcio(FILE_DB_CALCIO)
-        if not df_nuovo.empty:
+        if df_nuovo is not None and isinstance(df_nuovo, pd.DataFrame) and not df_nuovo.empty:
             fonte = "Proxy DB Calcio (merge con cache esistente)"
 
     if df_nuovo.empty and df_esistente.empty:
