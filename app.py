@@ -3062,24 +3062,24 @@ with tab4:
     st.subheader("🎯 Stato Cache xG (Automatica)")
     if os.path.exists(FILE_DB_XG):
         mtime_str = format_mtime_roma(FILE_DB_XG)
+        df_xg_view = pd.DataFrame()
         try:
             df_xg_raw = pd.read_csv(FILE_DB_XG, sep=None, engine="python", encoding="utf-8-sig")
-            df_xg_view = _normalizza_df_xg(df_xg_raw)
-            n_squadre_xg = int(len(df_xg_view)) if df_xg_view is not None else 0
+            norm = _normalizza_df_xg(df_xg_raw)
+            if isinstance(norm, pd.DataFrame):
+                df_xg_view = norm
         except Exception:
-            n_squadre_xg = 0
+            df_xg_view = pd.DataFrame()
 
         st.success(
-            f"📁 `{FILE_DB_XG}` attiva: **{n_squadre_xg}** squadre — "
+            f"📁 `{FILE_DB_XG}` attiva: **{len(df_xg_view)}** squadre - "
             f"ultimo aggiornamento: **{mtime_str}**."
         )
-        
-        st.success(f"📁 `{FILE_DB_XG}` attiva: **{len(df_xg_view)}** squadre — ultimo aggiornamento: **{mtime_str}**.")
-    
+
         if st.button("🗑️ Rimuovi Cache xG (torna ai gol reali)", use_container_width=True):
             os.remove(FILE_DB_XG)
             st.session_state["xg_mem_cache"] = {}
             st.success("✅ Cache xG rimossa: ora Delphi usa solo i gol reali.")
             st.rerun()
     else:
-        st.info("i️ Nessun file `xg_cache_stagione.csv` presente: al prossimo **Aggiorna tutti i Dati** verrà generato in automatico.")
+        st.info("ℹ️ Cache xG non presente.")
