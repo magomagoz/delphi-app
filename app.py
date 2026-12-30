@@ -172,7 +172,7 @@ def _get_xg_config():
 
 
 def _normalizza_df_xg(df_xg):
-    if df_xg is None or df_xg.empty:
+    if df_xg is None or not isinstance(df_xg, pd.DataFrame) or df_xg.empty:
         return pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
 
     df_norm = df_xg.copy().dropna(axis=1, how="all")
@@ -202,16 +202,14 @@ def _normalizza_df_xg(df_xg):
         )
 
     df_norm = df_norm[df_norm["Squadra"] != ""].dropna(subset=["xG_Fatti", "xG_Subiti"])
-    if "Aggiornato_Il" not in df_norm.columns:
-        df_norm["Aggiornato_Il"] = now_roma_str("%Y-%m-%d %H:%M")
-
-    df_norm = df_norm[df_norm["Squadra"] != ""].dropna(subset=["xG_Fatti", "xG_Subiti"])
     df_norm = df_norm[
         (df_norm["xG_Fatti"].between(0.05, 5.5))
         & (df_norm["xG_Subiti"].between(0.05, 5.5))
     ]
     if "Aggiornato_Il" not in df_norm.columns:
         df_norm["Aggiornato_Il"] = now_roma_str("%Y-%m-%d %H:%M")
+
+    return df_norm[["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"]]
 
 
 def _scarica_xg_da_feed_remoto(feed_url, api_key=""):
@@ -351,9 +349,11 @@ def aggiorna_database_xg():
     df_esistente = pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
     if os.path.exists(FILE_DB_XG):
         try:
-            df_esistente = _normalizza_df_xg(
+            norm_esistente = _normalizza_df_xg(
                 pd.read_csv(FILE_DB_XG, sep=None, engine="python", encoding="utf-8-sig")
             )
+            if isinstance(norm_esistente, pd.DataFrame):
+                df_esistente = norm_esistente
         except Exception:
             pass
 
@@ -367,13 +367,14 @@ def aggiorna_database_xg():
                 fonte = "Feed remoto xG"
         except Exception as e:
             st.warning(f"⚠️ Feed xG remoto non raggiungibile ({e}): uso fallback da DB Calcio.")
-            
+
     if df_nuovo is None or not isinstance(df_nuovo, pd.DataFrame):
-        df_nuovo = pd.DataFrame()
+        df_nuovo = pd.DataFrame(columns=["Squadra", "xG_Fatti", "xG_Subiti", "Aggiornato_Il"])
 
     if df_nuovo.empty:
-        df_nuovo = _calcola_xg_proxy_da_db_calcio(FILE_DB_CALCIO)
-        if df_nuovo is not None and isinstance(df_nuovo, pd.DataFrame) and not df_nuovo.empty:
+        proxy = _calcola_xg_proxy_da_db_calcio(FILE_DB_CALCIO)
+        if isinstance(proxy, pd.DataFrame) and not proxy.empty:
+            df_nuovo = proxy
             fonte = "Proxy DB Calcio (merge con cache esistente)"
 
     if df_nuovo.empty and df_esistente.empty:
@@ -988,7 +989,7 @@ def genera_pdf_pronostico(d):
 
     pdf.cell(190, 5.5, f"TOP 3 HT/FT: {pulisci_per_pdf(d.get('Top 3 HT/FT', 'N.D.'))}", border=1, fill=True, ln=True)
     pdf.ln(2.5)
-    
+
     # MPG & MUG
     pdf.set_font("Arial", 'B', 10)
     pdf.set_fill_color(0, 96, 156)
@@ -1655,16 +1656,10 @@ def genera_pdf_statistiche_singola_pagina(titolo_report, sottotitolo, blocchi):
                 pdf.rect(bar_x, bar_y, bar_w, bar_h, "F")
                 if v_tot > 0:
                     fill_w = max(0.5, bar_w * min(1.0, wr))
-                    
-                    
-                    
                     if is_gold:
                         pdf.set_fill_color(234, 179, 8)
                     else:
                         pdf.set_fill_color(59, 130, 246)
-                    
-                    
-                    
                     pdf.rect(bar_x, bar_y, fill_w, bar_h, "F")
 
         y += h_blocco + gap_blocco
@@ -1717,7 +1712,7 @@ def genera_pdf_statistiche_squadra(squadra_target, titolo_report, sottotitolo, b
     h_blocco = h_disponibile / n_blocchi
 
     mercati_pdf = [m for m in MERCATI_PDF_STATISTICHE if m != "Esito HT/FT"]
-    n_righe_grid = 4  # Griglia fissa 4x3 (12 mercati)
+    n_righe_grid = 4
 
     for etichetta, df_sub in blocchi:
         stats, n_match = _calcola_stats_mercati(df_sub, mercati=mercati_pdf)
@@ -1773,15 +1768,10 @@ def genera_pdf_statistiche_squadra(squadra_target, titolo_report, sottotitolo, b
                 pdf.rect(bar_x, bar_y, bar_w, bar_h, "F")
                 if v_tot > 0:
                     fill_w = max(0.5, bar_w * min(1.0, wr))
-                    
-                    
-                    
                     if is_gold:
                         pdf.set_fill_color(234, 179, 8)
                     else:
                         pdf.set_fill_color(59, 130, 246)
-                        
-                    
                     pdf.rect(bar_x, bar_y, fill_w, bar_h, "F")
 
         y += h_blocco + gap_blocco
@@ -2080,10 +2070,9 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     exp_h = (att_h * dif_a / avg_g) * molt_forma_h * (2 - molt_arbitro) * pen_h * m_h2h_h
     exp_a = (att_a * dif_h / avg_g) * molt_forma_a * (2 - molt_arbitro) * pen_a * m_h2h_a
 
-    if is_big_match:
-        exp_h = max(0.20, min(4.50, float(exp_h)))
-        exp_a = max(0.20, min(4.50, float(exp_a)))
-        
+    exp_h = max(0.20, min(4.50, float(exp_h)))
+    exp_a = max(0.20, min(4.50, float(exp_a)))
+
     p1 = px = p2 = pu = pg = tot = 0.0
     sgf, sgc, sgo = {i: 0.0 for i in range(12)}, {i: 0.0 for i in range(6)}, {i: 0.0 for i in range(6)}
     re_fin_grezzi = []
@@ -2138,7 +2127,7 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
 
     eh1 = max(0.05, min(2.20, exp_h * 0.42))
     ea1 = max(0.05, min(2.20, exp_a * 0.42))
-    
+
     prob_1t = {'1': 0.0, 'X': 0.0, '2': 0.0}
     re_1t_grezzi = []
     tot_ht = 0.0
@@ -2747,7 +2736,7 @@ with tab1:
             with cfe2: st.success(f"⏱️ **RE 1° TEMPO (Top 3)**\n\n{d['Top 3 RE 1°T']}")
 
             st.info(f"🔀 **TOP 3 PARZIALE/FINALE (HT/FT)**\n\n{d.get('Top 3 HT/FT', 'N.D.')}")
-            
+
             st.divider()
             st.subheader("⏱️ Minuto Primo Gol (MPG) & Minuto Ultimo Gol (MUG)")
             st.caption(f"Fonte dati: **{d.get('fonte_minuti', 'Stima Modello')}** | Media storica MPG: **{d.get('media_mpg_str', 'N.D.')}** | Media storica MUG: **{d.get('media_mug_str', 'N.D.')}**")
@@ -2993,7 +2982,6 @@ with tab3:
                                 f"Delphi_Stats_{scelta_sq.replace(' ', '_')}.pdf",
                             )
 
-                # In tab3, subito prima di `pdf_state = st.session_state.get("pdf_stats_sq")`:
                 st.markdown(
                     """
                     <style>
@@ -3003,7 +2991,7 @@ with tab3:
                     """,
                     unsafe_allow_html=True,
                 )
-                
+
                 pdf_state = st.session_state.get("pdf_stats_sq")
                 if isinstance(pdf_state, (tuple, list)) and len(pdf_state) == 2:
                     pdf_bytes_s, pdf_name_s = pdf_state
