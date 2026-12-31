@@ -1081,7 +1081,12 @@ def get_db_columns():
         "Fatica", "Match_ID", "Risultato_Reale", "PT_Reale"
     ]
 
-
+def formatta_somma_gol(testo, escape_html=False):
+    if not testo:
+        return ""
+    s = str(testo)
+    return html.escape(s) if escape_html else s
+    
 def inizializza_db():
     columns = get_db_columns()
     if not os.path.exists(FILE_DB_PRONOSTICI):
