@@ -2746,9 +2746,9 @@ with tab1:
             st.divider()
             st.subheader("⚽ Analisi Somma Gol")
             cr1, cr2, cr3 = st.columns(3)
-            with cr1: st.error(f"🎯 **SOMMA GOL FINALE (Top 3)**\n\n{d['SGF']}")
-            with cr2: st.error(f"🏠 **SOMMA GOL CASA (Top 2)**\n\n{d['SGC']}")
-            with cr3: st.error(f"🚀 **SOMMA GOL OSPITE (Top 2)**\n\n{d['SGO']}")
+            with cr1: st.error(f"🎯 **SOMMA GOL FINALE (Top 3)**\n\n{d['SGF'].replace('>', r'\>')}")
+            with cr2: st.error(f"🏠 **SOMMA GOL CASA (Top 2)**\n\n{d['SGC'].replace('>', r'\>')}")
+            with cr3: st.error(f"🚀 **SOMMA GOL OSPITE (Top 2)**\n\n{d['SGO'].replace('>', r'\>')}")
 
             st.divider()
             st.subheader("🎯 Risultati Esatti")
