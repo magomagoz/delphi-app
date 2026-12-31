@@ -2210,11 +2210,10 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
             return "N/D"
         testo = str(valore).strip()
         if escape_html:
-            testo = html.escape(testo)  # > diventa &gt; (sicuro in unsafe_allow_html=True)
-        # Normalizza eventuali spazi o varianti del simbolo maggiore
+            testo = html.escape(testo)
         testo = re.sub(r">\s*(\d+)", r"&gt;\1" if escape_html else r"≥\1", testo)
         return testo
-    
+
     def formatta_somma_con_quote(diz, limite, top_n):
         aggregato = {}
         for k, v in diz.items():
@@ -2222,30 +2221,6 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
             aggregato[label] = aggregato.get(label, 0.0) + v
         items = sorted(aggregato.items(), key=lambda x: x[1], reverse=True)[:top_n]
         return ", ".join([f"{lbl} (Q: {stima_quota(prob):.2f})" for lbl, prob in items])
-
-    # Per visualizzazione sicura in HTML / Streamlit (unsafe_allow_html=True)
-    def _fmt_sgf_html(df_in) -> str:
-        if isinstance(df_in, dict):
-            val = df_in.get("SGF", "N/D")
-            return str(val).replace(">4", "&gt;4")
-        if hasattr(df_in, "columns") and "SGF" in df_in.columns:
-            s = df_in["SGF"].fillna("N/D").astype(str)
-            return s.str.replace(">4", "&gt;4", regex=False)
-        return "N/D"
-
-
-    s_html = _fmt_sgf_html(df)
-    
-    s_casa_html = df["SGC"].fillna("N/D").str.replace(">2", "&gt;2", regex=False)
-    s_osp_html = df["SGO"].fillna("N/D").str.replace(">2", "&gt;2", regex=False)
-    
-    # Per etichetta compatta più leggibile (es. card o export)
-    s_label = (
-        df["SGF"]
-        .fillna("N/D")
-        .str.replace(">4", "4+", regex=False)
-        .str.replace(">2", "2+", regex=False)
-    )
 
     def formatta_re_con_quote(lista, top_n):
         items = sorted(lista, key=lambda x: x['p'], reverse=True)[:top_n]
@@ -2267,6 +2242,10 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         'Premier League': '🛑 CAMPIONATO OSTICO: Agire solo con Fiducia altissima (>70%)'
     }
 
+    sgf_str = formatta_somma_con_quote(sgf, 5, 3)
+    sgc_str = formatta_somma_con_quote(sgc, 3, 2)
+    sgo_str = formatta_somma_con_quote(sgo, 3, 2)
+
     return {
         "Data": dt_event_ita.strftime("%d/%m/%Y"),
         "Ora": dt_event_ita.strftime("%H:%M"),
@@ -2276,9 +2255,12 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         "Fiducia": f"{int(max(p1, px, p2) * 100)}%",
         "Affidabilità": f"{85 + int(molt_arbitro * 2)}%",
         "1X2": d_1x2, "U/O 2.5": d_uo, "G/NG": d_gng,
-        "SGF": formatta_somma_con_quote(sgf, 5, 3),
-        "SGC": formatta_somma_con_quote(sgc, 3, 2),
-        "SGO": formatta_somma_con_quote(sgo, 3, 2),
+        "SGF": sgf_str,
+        "SGC": sgc_str,
+        "SGO": sgo_str,
+        "SGF_HTML": formatta_somma_gol(sgf_str, escape_html=True),
+        "SGC_HTML": formatta_somma_gol(sgc_str, escape_html=True),
+        "SGO_HTML": formatta_somma_gol(sgo_str, escape_html=True),
         "Top 6 RE Finali": formatta_re_con_quote(re_fin, 6),
         "Top 3 RE 1°T": formatta_re_con_quote(re_1t, 3),
         "Top 3 HT/FT": top_pf_string,
