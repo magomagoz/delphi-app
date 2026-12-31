@@ -2205,14 +2205,18 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         fatica=fatica_match, df_minuti=df_minuti
     )
 
-    def formatta_somma_gol(valore: str, escape_html: bool = True) -> str:
-        if not valore or str(valore).strip() in ("", "N/D", "nan", "None"):
-            return "N/D"
-        testo = str(valore).strip()
-        if escape_html:
-            testo = html.escape(testo)
-        testo = re.sub(r">\s*(\d+)", r"&gt;\1" if escape_html else r"≥\1", testo)
-        return testo
+    def formatta_somma_con_quote(diz, soglia_maggiore, top_n):
+        aggregato = {}
+        for k, v in diz.items():
+            k_int = int(k)
+            label = str(k_int) if k_int <= soglia_maggiore else f">{soglia_maggiore}"
+            aggregato[label] = aggregato.get(label, 0.0) + float(v)
+    
+        items = sorted(aggregato.items(), key=lambda x: x[1], reverse=True)[:top_n]
+        return ", ".join(
+            f"{lbl}\u00A0(Q:\u00A0{stima_quota(prob):.2f})"
+            for lbl, prob in items
+        )
 
     def formatta_somma_con_quote(diz, limite, top_n):
         aggregato = {}
