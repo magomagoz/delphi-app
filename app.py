@@ -2205,32 +2205,20 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         fatica=fatica_match, df_minuti=df_minuti
     )
 
-    def formatta_somma_con_quote(diz, soglia_maggiore, top_n):
-        aggregato = {}
-        for k, v in diz.items():
-            k_int = int(k)
-            label = str(k_int) if k_int <= soglia_maggiore else f">{soglia_maggiore}"
-            aggregato[label] = aggregato.get(label, 0.0) + float(v)
     
-        items = sorted(aggregato.items(), key=lambda x: x[1], reverse=True)[:top_n]
-        return ", ".join(
-            f"{lbl}\u00A0(Q:\u00A0{stima_quota(prob):.2f})"
-            for lbl, prob in items
-        )
+ def formatta_somma_con_quote(diz, limite, top_n):
+    aggregato = {}
+    for k, v in diz.items():
+        k_int = int(k)
+        label = str(k_int) if k_int < limite else f">{limite - 1}"
+        aggregato[label] = aggregato.get(label, 0.0) + float(v)
 
-    def formatta_somma_con_quote(diz, limite, top_n):
-        aggregato = {}
-        for k, v in diz.items():
-            k_int = int(k)
-            label = str(k_int) if k_int < limite else f"{limite}+"
-            aggregato[label] = aggregato.get(label, 0.0) + float(v)
+    items = sorted(aggregato.items(), key=lambda x: x[1], reverse=True)[:top_n]
+    return ", ".join(
+        f"{lbl}\u00A0(Q:\u00A0{stima_quota(prob):.2f})"
+        for lbl, prob in items
+    )   
     
-        # Ordina per probabilità decrescente, mantenendo una sola voce per label
-        items = sorted(aggregato.items(), key=lambda x: x[1], reverse=True)[:top_n]
-        return ", ".join(
-            f"{lbl}\u00A0(Q:\u00A0{stima_quota(prob):.2f})"
-            for lbl, prob in items
-        )
 
     def formatta_re_con_quote(lista, top_n):
         items = sorted(lista, key=lambda x: x['p'], reverse=True)[:top_n]
@@ -2252,9 +2240,9 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         'Premier League': '🛑 CAMPIONATO OSTICO: Agire solo con Fiducia altissima (>70%)'
     }
 
-    sgf_str = formatta_somma_con_quote(sgf, soglia_maggiore=4, top_n=3)
-    sgc_str = formatta_somma_con_quote(sgc, soglia_maggiore=2, top_n=2)
-    sgo_str = formatta_somma_con_quote(sgo, soglia_maggiore=2, top_n=2)
+    sgf_str = formatta_somma_con_quote(sgf, 5, 3)  # k < 5 -> 0..4, altrimenti >4
+    sgc_str = formatta_somma_con_quote(sgc, 3, 2)  # k < 3 -> 0..2, altrimenti >2
+    sgo_str = formatta_somma_con_quote(sgo, 3, 2)  # k < 3 -> 0..2, altrimenti >2
 
     return {
         "Data": dt_event_ita.strftime("%d/%m/%Y"),
