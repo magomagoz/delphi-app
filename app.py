@@ -2206,7 +2206,7 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     )
 
     
-     def formatta_somma_con_quote(diz, limite, top_n):
+    def formatta_somma_con_quote(diz, limite, top_n):
         aggregato = {}
         for k, v in diz.items():
             k_int = int(k)
