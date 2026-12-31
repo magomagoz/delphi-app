@@ -2206,14 +2206,14 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     )
 
     def formatta_somma_gol(valore: str, escape_html: bool = True) -> str:
-    if not valore or str(valore).strip() in ("", "N/D", "nan", "None"):
-        return "N/D"
-    testo = str(valore).strip()
-    if escape_html:
-        testo = html.escape(testo)  # > diventa &gt; (sicuro in unsafe_allow_html=True)
-    # Normalizza eventuali spazi o varianti del simbolo maggiore
-    testo = re.sub(r">\s*(\d+)", r"&gt;\1" if escape_html else r"≥\1", testo)
-    return testo
+        if not valore or str(valore).strip() in ("", "N/D", "nan", "None"):
+            return "N/D"
+        testo = str(valore).strip()
+        if escape_html:
+            testo = html.escape(testo)  # > diventa &gt; (sicuro in unsafe_allow_html=True)
+        # Normalizza eventuali spazi o varianti del simbolo maggiore
+        testo = re.sub(r">\s*(\d+)", r"&gt;\1" if escape_html else r"≥\1", testo)
+        return testo
     
     def formatta_somma_con_quote(diz, limite, top_n):
         aggregato = {}
