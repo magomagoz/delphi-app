@@ -2224,7 +2224,18 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         return ", ".join([f"{lbl} (Q: {stima_quota(prob):.2f})" for lbl, prob in items])
 
     # Per visualizzazione sicura in HTML / Streamlit (unsafe_allow_html=True)
-    s_html = df["SGF"].fillna("N/D").str.replace(">4", "&gt;4", regex=False)
+    def _fmt_sgf_html(df_in) -> str:
+        if isinstance(df_in, dict):
+            val = df_in.get("SGF", "N/D")
+            return str(val).replace(">4", "&gt;4")
+        if hasattr(df_in, "columns") and "SGF" in df_in.columns:
+            s = df_in["SGF"].fillna("N/D").astype(str)
+            return s.str.replace(">4", "&gt;4", regex=False)
+        return "N/D"
+
+
+    s_html = _fmt_sgf_html(df)
+    
     s_casa_html = df["SGC"].fillna("N/D").str.replace(">2", "&gt;2", regex=False)
     s_osp_html = df["SGO"].fillna("N/D").str.replace(">2", "&gt;2", regex=False)
     
