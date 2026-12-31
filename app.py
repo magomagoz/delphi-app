@@ -13,7 +13,9 @@ import json
 import hashlib
 import tempfile
 import altair as alt
+import html
 
+    
 ROMA_TZ = pytz.timezone("Europe/Rome")
 
 
@@ -2203,6 +2205,16 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         fatica=fatica_match, df_minuti=df_minuti
     )
 
+    def formatta_somma_gol(valore: str, escape_html: bool = True) -> str:
+    if not valore or str(valore).strip() in ("", "N/D", "nan", "None"):
+        return "N/D"
+    testo = str(valore).strip()
+    if escape_html:
+        testo = html.escape(testo)  # > diventa &gt; (sicuro in unsafe_allow_html=True)
+    # Normalizza eventuali spazi o varianti del simbolo maggiore
+    testo = re.sub(r">\s*(\d+)", r"&gt;\1" if escape_html else r"≥\1", testo)
+    return testo
+    
     def formatta_somma_con_quote(diz, limite, top_n):
         aggregato = {}
         for k, v in diz.items():
@@ -2210,6 +2222,19 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
             aggregato[label] = aggregato.get(label, 0.0) + v
         items = sorted(aggregato.items(), key=lambda x: x[1], reverse=True)[:top_n]
         return ", ".join([f"{lbl} (Q: {stima_quota(prob):.2f})" for lbl, prob in items])
+
+    # Per visualizzazione sicura in HTML / Streamlit (unsafe_allow_html=True)
+    s_html = df["SGF"].fillna("N/D").str.replace(">4", "&gt;4", regex=False)
+    s_casa_html = df["SGC"].fillna("N/D").str.replace(">2", "&gt;2", regex=False)
+    s_osp_html = df["SGO"].fillna("N/D").str.replace(">2", "&gt;2", regex=False)
+    
+    # Per etichetta compatta più leggibile (es. card o export)
+    s_label = (
+        df["SGF"]
+        .fillna("N/D")
+        .str.replace(">4", "4+", regex=False)
+        .str.replace(">2", "2+", regex=False)
+    )
 
     def formatta_re_con_quote(lista, top_n):
         items = sorted(lista, key=lambda x: x['p'], reverse=True)[:top_n]
