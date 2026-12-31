@@ -2252,9 +2252,9 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
         'Premier League': '🛑 CAMPIONATO OSTICO: Agire solo con Fiducia altissima (>70%)'
     }
 
-    sgf_str = formatta_somma_con_quote(sgf, 5, 3)
-    sgc_str = formatta_somma_con_quote(sgc, 3, 2)
-    sgo_str = formatta_somma_con_quote(sgo, 3, 2)
+    sgf_str = formatta_somma_con_quote(sgf, 4, 3)
+    sgc_str = formatta_somma_con_quote(sgc, 2, 2)
+    sgo_str = formatta_somma_con_quote(sgo, 2, 2)
 
     return {
         "Data": dt_event_ita.strftime("%d/%m/%Y"),
