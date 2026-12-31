@@ -2206,18 +2206,18 @@ def esegui_analisi(nome_input, pen_h=1.0, pen_a=1.0, is_big_match=False, match_i
     )
 
     
- def formatta_somma_con_quote(diz, limite, top_n):
-    aggregato = {}
-    for k, v in diz.items():
-        k_int = int(k)
-        label = str(k_int) if k_int < limite else f">{limite - 1}"
-        aggregato[label] = aggregato.get(label, 0.0) + float(v)
-
-    items = sorted(aggregato.items(), key=lambda x: x[1], reverse=True)[:top_n]
-    return ", ".join(
-        f"{lbl}\u00A0(Q:\u00A0{stima_quota(prob):.2f})"
-        for lbl, prob in items
-    )   
+     def formatta_somma_con_quote(diz, limite, top_n):
+        aggregato = {}
+        for k, v in diz.items():
+            k_int = int(k)
+            label = str(k_int) if k_int < limite else f">{limite - 1}"
+            aggregato[label] = aggregato.get(label, 0.0) + float(v)
+    
+        items = sorted(aggregato.items(), key=lambda x: x[1], reverse=True)[:top_n]
+        return ", ".join(
+            f"{lbl}\u00A0(Q:\u00A0{stima_quota(prob):.2f})"
+            for lbl, prob in items
+        )   
     
 
     def formatta_re_con_quote(lista, top_n):
